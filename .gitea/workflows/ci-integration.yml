@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
 # Bifrost CI — Tier C (integrasjon): bygger imagene + booter stacken (MOCK/DEMO) + treffer /healthz.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Fanger boot-/spørrings-/migrerings-regresjoner som A+B (syntaks+enhetstester) ikke kan. Kjører på
@@ -15,7 +15,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     container:
-      image: docker:27-cli
+      image: docker:29-cli
       # NB: docker.sock mountes IKKE her — act_runner mounter den automatisk inn i jobb-containeren.
       # Eksplisitt mount i tillegg gir «Duplicate mount point: /var/run/docker.sock».
     steps:

@@ -16,6 +16,8 @@
   package is no longer installed, since nothing needs it on this Python version.
 - **htmx 2.0.11 (from 2.0.4) and uPlot 1.6.32 (from 1.6.31)** in the browser. The pages and graphs work as
   before.
+- **Cold backup and restore** run their short-lived helper container on alpine 3.25.1 (from 3.24.2). The
+  backup files are the same, and a backup taken earlier is restored as before.
 
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 

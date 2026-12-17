@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.3.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Bifrost - RESTORE inn i en (gjerne fersk) installasjon.
 #
@@ -95,7 +95,7 @@ restore_data() {
       # inn i skript-teksten. Et filnavn med apostrof e.l. behandles da som ren DATA, ikke kode.
       # Pakk ut VED SIDEN AV eksisterende data først; bytt inn kun når utpakkingen lyktes. Feiler
       # tar (f.eks. full disk), står de gamle dataene urørt.
-      if ! docker run --rm --volumes-from "$cid" -v "$(fdir "$pf"):/b:ro" alpine:3.24.2 sh -c '
+      if ! docker run --rm --volumes-from "$cid" -v "$(fdir "$pf"):/b:ro" alpine:3.25.1 sh -c '
           D=/var/lib/postgresql/data; N="$D/.restore-new"
           rm -rf "$N" && mkdir "$N" && tar xzf "/b/$1" -C "$N" || { rm -rf "$N"; exit 1; }
           find "$D" -mindepth 1 -maxdepth 1 ! -name .restore-new -exec rm -rf {} + &&

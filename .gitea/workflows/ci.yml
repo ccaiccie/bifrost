@@ -46,7 +46,7 @@ jobs:
 
   js:
     runs-on: ubuntu-latest
-    container: node:20-slim
+    container: node:26-slim
     steps:
       - name: Klon repo (manuelt — ingen markedsplass-action)
         env:
