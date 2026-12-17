@@ -15,8 +15,8 @@ next to them. Nothing else in the repository is third-party.
 
 | Component | Version | License | Files | License text | Source |
 |---|---|---|---|---|---|
-| htmx | 2.0.4 | 0BSD | `htmx.min.js` | `htmx.LICENSE` | https://github.com/bigskysoftware/htmx |
-| uPlot | 1.6.31 | MIT | `uPlot.iife.min.js`, `uPlot.min.css` | `uPlot.LICENSE` | https://github.com/leeoniya/uPlot |
+| htmx | 2.0.11 | 0BSD | `htmx.min.js` | `htmx.LICENSE` | https://github.com/bigskysoftware/htmx |
+| uPlot | 1.6.32 | MIT | `uPlot.iife.min.js`, `uPlot.min.css` | `uPlot.LICENSE` | https://github.com/leeoniya/uPlot |
 | Leaflet | 1.9.4 | BSD-2-Clause | `leaflet/` (script, stylesheet and images) | `leaflet/LICENSE` | https://github.com/Leaflet/Leaflet |
 | Inter (font) | 4.001 | OFL-1.1 | `fonts/inter-latin-*.woff2` | `fonts/LICENSE.txt` | https://github.com/rsms/inter |
 

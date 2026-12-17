@@ -14,6 +14,8 @@
   installed, since gunicorn no longer needs it.
 - **Python 3.14.11 (from 3.12.14)** in the web application and the poller images. The typing_extensions
   package is no longer installed, since nothing needs it on this Python version.
+- **htmx 2.0.11 (from 2.0.4) and uPlot 1.6.32 (from 1.6.31)** in the browser. The pages and graphs work as
+  before.
 
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 
