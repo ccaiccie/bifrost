@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v1.5.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
 # Bifrost CI (Gitea Actions) — in-house, ingen markedsplass-actions / ingen github.com.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Scope A+B: statiske sjekker (syntaks) + enhetstester/invarianter. Bygger/booter IKKE stacken (Tier C
@@ -15,7 +15,7 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
-    container: python:3.12-slim
+    container: python:3.14-slim
     steps:
       - name: Klon repo (manuelt — ingen markedsplass-action)
         env:

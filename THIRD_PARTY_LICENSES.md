@@ -52,7 +52,6 @@ the packages that are only pulled in by others.
 | pyOpenSSL | Apache-2.0 | webapp |
 | pysnmp | BSD-2-Clause | webapp, poller |
 | requests | Apache-2.0 | webapp |
-| typing_extensions | PSF-2.0 | webapp |
 | tzdata | Apache-2.0 | webapp, poller |
 | urllib3 | MIT | webapp |
 | webauthn | BSD-3-Clause | webapp |

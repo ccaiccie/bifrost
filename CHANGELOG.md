@@ -12,6 +12,8 @@
   with two `Host` headers, or with a `Transfer-Encoding` that does not end in `chunked`, is answered with
   400. A reverse proxy that sends ordinary requests is not affected. The packaging package is no longer
   installed, since gunicorn no longer needs it.
+- **Python 3.14.11 (from 3.12.14)** in the web application and the poller images. The typing_extensions
+  package is no longer installed, since nothing needs it on this Python version.
 
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 

@@ -1,6 +1,6 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.3.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
 # SPDX-License-Identifier: AGPL-3.0-or-later
-FROM python:3.12.14-slim-trixie
+FROM python:3.14.11-slim-trixie
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # CI for Bifrost on GitHub: Python syntax check and unit tests, JavaScript syntax check. Runs on every push
 # to main and on pull requests. The same checks run in .gitea/workflows/ci.yml on the internal Gitea; Gitea
@@ -13,7 +13,7 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
-    container: python:3.12-slim
+    container: python:3.14-slim
     steps:
       - uses: actions/checkout@v7
 
