@@ -44,7 +44,6 @@ the packages that are only pulled in by others.
 | itsdangerous | BSD-3-Clause | webapp |
 | Jinja2 | BSD-3-Clause | webapp |
 | MarkupSafe | BSD-3-Clause | webapp |
-| packaging | Apache-2.0 OR BSD-2-Clause | webapp |
 | Pillow | MIT-CMU | webapp |
 | psycopg2-binary | LGPL-3.0-or-later, with an exception for linking with OpenSSL | webapp, poller |
 | pyasn1 | BSD-2-Clause | webapp, poller |
