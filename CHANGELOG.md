@@ -2,6 +2,12 @@
 
 ## 2.6.0 — Dependencies updated
 
+- **Python packages updated:** psycopg2-binary 2.9.13 (from 2.9.10), pysnmp 7.1.37 (from 7.1.27), requests
+  2.34.2 (from 2.33.0), webauthn 3.0.1 (from 3.0.0) and tzdata 2026.6 (from 2026.3), and the packages
+  they bring with them: pyOpenSSL 26.5.1, cbor2 6.3.0, certifi 2026.11.20, charset-normalizer 3.5.3, click
+  8.5.1, idna 3.22, MarkupSafe 3.0.4, urllib3 2.8.1, pycparser 3.12, argon2-cffi-bindings 26.2.0 and
+  packaging 26.4. Bifrost behaves as before.
+
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 
 - **Password rule:** a new password is 12 to 64 characters — at least 16 for the shared admin password
