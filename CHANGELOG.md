@@ -1,5 +1,7 @@
 # Changelog
 
+## 2.6.0 — Dependencies updated
+
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 
 - **Password rule:** a new password is 12 to 64 characters — at least 16 for the shared admin password
