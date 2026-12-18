@@ -62,9 +62,18 @@ chown postgres:postgres "$NEW"
 
 # PostgreSQL 16 on the Unix socket only: nothing else can reach it while it is read.
 stop16() { gosu postgres pg_ctl -D "$OLD" -m fast -w -t 600 stop >/dev/null 2>&1 || true; }
-gosu postgres pg_ctl -D "$OLD" -w -t 600 \
-  -o "-c listen_addresses='' -c shared_preload_libraries=timescaledb -c max_connections=30" start >/dev/null \
-  || die "PostgreSQL 16 did not start on the old volume."
+# The memory settings are the ones the db service gives PostgreSQL in docker-compose.yml. Without
+# them the server takes what postgresql.conf in the old volume says, which on an installation made
+# before those settings existed is sized for the whole host and does not fit in this container.
+PGLOG="$NEW/.bifrost-pg16-server.log"
+rm -f "$PGLOG"
+if ! gosu postgres pg_ctl -D "$OLD" -w -t 600 -l "$PGLOG" \
+  -o "-c listen_addresses='' -c shared_preload_libraries=timescaledb -c shared_buffers=128MB -c effective_cache_size=384MB -c maintenance_work_mem=64MB -c work_mem=8MB -c max_connections=30 -c max_wal_size=512MB -c max_worker_processes=16 -c timescaledb.max_background_workers=8" \
+  start >/dev/null; then
+  echo "pg16export: PostgreSQL 16 said:" >&2
+  cat "$PGLOG" >&2 || true
+  die "PostgreSQL 16 did not start on the old volume."
+fi
 trap stop16 EXIT
 
 DBUSER="${POSTGRES_USER:-bifrost}"
@@ -101,5 +110,6 @@ readings="$(grep '^public.if_sample=' "$BEFORE" | cut -d= -f2)"
 trap - EXIT
 gosu postgres pg_ctl -D "$OLD" -m fast -w -t 600 stop >/dev/null || die "PostgreSQL 16 did not stop cleanly."
 old_position > "$LSNFILE"
+rm -f "$PGLOG"
 chown postgres:postgres "$DUMP" "$BEFORE" "$LSNFILE"
 say "read $readings readings (TimescaleDB $old_ext), dump $(du -h "$DUMP" | cut -f1)"
