@@ -1,13 +1,13 @@
 # Changelog
 
-## 2.6.1 — The web server starts without an error in the log
+## 2.6.1 — The web server starts without an error in the log (2026-12-18)
 
 - **No `Control server error` at start:** with gunicorn 27 the web application logged `Control server
   error: [Errno 13] Permission denied: '/home/bifrost'` each time it started. gunicorn tried to open a
   management socket that Bifrost does not use, in a home directory the image does not have. The socket is
   now turned off. The web application worked as it should also with the error in the log.
 
-## 2.6.0 — Dependencies updated
+## 2.6.0 — Dependencies updated (2026-12-18)
 
 - **Python packages updated:** psycopg2-binary 2.9.13 (from 2.9.10), pysnmp 7.1.37 (from 7.1.27), requests
   2.34.2 (from 2.33.0), webauthn 3.0.1 (from 3.0.0) and tzdata 2026.6 (from 2026.3), and the packages
