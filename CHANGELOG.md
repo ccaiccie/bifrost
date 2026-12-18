@@ -1,5 +1,7 @@
 # Changelog
 
+## 2.6.2 — TimescaleDB 2.32.3
+
 ## 2.6.1 — The web server starts without an error in the log (2026-12-18)
 
 - **No `Control server error` at start:** with gunicorn 27 the web application logged `Control server
