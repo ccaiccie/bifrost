@@ -44,7 +44,6 @@ services:
       TS_TUNE_MEMORY: 512MB      # gjelder kun ved FØRSTE init (ferskt volum)
       TS_TUNE_NUM_CPUS: "2"
       TZ: Europe/Oslo
-      BIFROST_PG_MOVE: ${BIFROST_PG_MOVE:-0}   # set by scripts/upgrade-postgres.sh only
     volumes:
       # PostgreSQL 18 keeps its data in a directory named after the major version, under this mount.
       - pgdata:/var/lib/postgresql

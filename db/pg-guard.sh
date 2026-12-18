@@ -4,12 +4,12 @@
 # Entrypoint for the db service.
 #   An installation that ran PostgreSQL 16 has its data in the old volume, mounted read-only at /pg16.
 #   Starting PostgreSQL 18 on the new, empty volume would give an empty Bifrost beside the real data, so
-#   the start is refused until the data has been moved with scripts/upgrade-postgres.sh (which sets
-#   BIFROST_PG_MOVE=1 for the one start that creates the new database). A new installation has an empty
-#   old volume and starts as usual.
+#   the start is refused until the data has been moved with scripts/upgrade-postgres.sh (which puts
+#   the file .bifrost-pg-move in the new volume while it works). A new installation has an empty old
+#   volume and starts as usual.
 set -eu
 
-if [ -s /pg16/PG_VERSION ] && [ ! -s "$PGDATA/PG_VERSION" ] && [ "${BIFROST_PG_MOVE:-0}" != "1" ]; then
+if [ -s /pg16/PG_VERSION ] && [ ! -s "$PGDATA/PG_VERSION" ] && [ ! -e /var/lib/postgresql/.bifrost-pg-move ]; then
   cat >&2 <<'MSG'
 
 Bifrost: the database has not been moved to PostgreSQL 18 yet.

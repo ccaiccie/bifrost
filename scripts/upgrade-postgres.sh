@@ -36,13 +36,26 @@ confirm() { [ "$FORCE" = "1" ] && return 0; read -r -p "$1 [type YES]: " a; [ "$
 # Written inside the new volume when the move has been verified. With it in place the script does
 # nothing, so a second run can never replace a PostgreSQL 18 database that is in use.
 MARKER=/var/lib/postgresql/.bifrost-moved-from-pg16
+# In the new volume while the script works: db/pg-guard.sh lets PostgreSQL 18 start on the empty volume
+# only when this file is there. It becomes the marker above when the move has been verified.
+WORKING=/var/lib/postgresql/.bifrost-pg-move
+MOVED=0
 
 STARTED16=0
 finish() {
   rc=$?
   # The PostgreSQL 16 container is only a tool for this script: stop it and remove it. Its volume stays.
   [ "$STARTED16" = "1" ] && dc16 rm -sf db16 >/dev/null 2>&1 || true
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && [ "$MOVED" = "1" ]; then
+    cat >&2 <<MSG
+
+The data has been moved to PostgreSQL 18 and verified, but Bifrost did not start.
+  Look at the database with:  docker compose logs --tail 30 db
+  Start Bifrost with:         docker compose up -d
+MSG
+  elif [ "$rc" -ne 0 ]; then
+    # Without the file a later plain start is refused again, instead of coming up on a half-made database.
+    docker compose run --rm --no-deps -T --entrypoint sh db -c "rm -f $WORKING" >/dev/null 2>&1 || true
     cat >&2 <<MSG
 
 The move to PostgreSQL 18 did NOT complete. Bifrost is stopped.
@@ -144,7 +157,7 @@ dc16 rm -sf db16 >/dev/null
 STARTED16=0
 
 say "Starting PostgreSQL 18 on the new volume"
-export BIFROST_PG_MOVE=1
+docker compose run --rm --no-deps -T --entrypoint sh db -c "touch $WORKING" >/dev/null
 docker compose up -d db >/dev/null
 wait_ready dcnew db || die "PostgreSQL 18 did not become ready."
 psql18() { docker compose exec -T db psql -X -U bifrost -v ON_ERROR_STOP=1 "$@"; }
@@ -175,10 +188,12 @@ if ! diff "$BEFORE" "$AFTER" >/dev/null; then
 fi
 echo "    the same in both: $(grep -c '' "$AFTER") counts ($(grep '^public.if_sample=' "$AFTER" | cut -d= -f2) readings)"
 
-docker compose exec -T db sh -c "date -u +%FT%TZ > $MARKER"
+# Write everything to disk now, so the database starts quickly the next time it is restarted.
+psql18 -d bifrost -c "CHECKPOINT;" >/dev/null
+docker compose exec -T db sh -c "date -u +%FT%TZ > $MARKER && rm -f $WORKING"
+MOVED=1
 
 say "Starting Bifrost"
-unset BIFROST_PG_MOVE
 docker compose up -d >/dev/null
 
 cat <<MSG
