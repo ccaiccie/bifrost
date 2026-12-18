@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.2
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 services:
   db:
@@ -6,7 +6,10 @@ services:
     # (db.py ensure_timescaledb_uptodate kjører `ALTER EXTENSION timescaledb UPDATE`).
     # NB ved deploy på et eksisterende volum: TA BACKUP FØRST (engangs, ikke-destruktiv
     # men irreversibel SQL-migrering; kort sesjonsforstyrrelse under oppgraderingen).
-    image: timescale/timescaledb:2.32.3-pg16
+    image: timescale/timescaledb:2.32.3-pg18
+    # Refuses to start PostgreSQL 18 on an empty volume while the old PostgreSQL 16 volume holds
+    # data; see db/pg-guard.sh and scripts/upgrade-postgres.sh.
+    entrypoint: ["/bin/sh", "/usr/local/bin/bifrost-pg-guard.sh"]
     # Eksplisitte minneparametre. -c vinner over postgresql.conf, så dette
     # gjelder også på et allerede initialisert volum (timescaledb-tune re-tuner
     # ikke eksisterende volumer). Dimensjonert for en liten arbeidsmengde.
@@ -41,8 +44,13 @@ services:
       TS_TUNE_MEMORY: 512MB      # gjelder kun ved FØRSTE init (ferskt volum)
       TS_TUNE_NUM_CPUS: "2"
       TZ: Europe/Oslo
+      BIFROST_PG_MOVE: ${BIFROST_PG_MOVE:-0}   # set by scripts/upgrade-postgres.sh only
     volumes:
-      - tsdata:/var/lib/postgresql/data
+      # PostgreSQL 18 keeps its data in a directory named after the major version, under this mount.
+      - pgdata:/var/lib/postgresql
+      # The PostgreSQL 16 volume from before the move, read-only, so the guard can see whether it has data.
+      - tsdata:/pg16:ro
+      - ./db/pg-guard.sh:/usr/local/bin/bifrost-pg-guard.sh:ro
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bifrost"]
@@ -54,6 +62,35 @@ services:
         limits:
           memory: 512M
     restart: unless-stopped
+
+  # Only for scripts/upgrade-postgres.sh: PostgreSQL 16 on the old volume, to read the data out of it.
+  # It is in a profile of its own and is never started by `docker compose up`.
+  db16:
+    image: timescale/timescaledb:2.32.3-pg16
+    profiles: ["pg16"]
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      - -c
+      - max_connections=30
+    environment:
+      POSTGRES_USER: bifrost
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-bifrost}
+      POSTGRES_DB: bifrost
+      TZ: Europe/Oslo
+    volumes:
+      - tsdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bifrost"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    restart: "no"
 
   webapp:
     build: ./webapp
@@ -106,4 +143,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  tsdata:
+  pgdata:   # the database, PostgreSQL 18
+  tsdata:   # the database from before the move to PostgreSQL 18; empty on a new installation

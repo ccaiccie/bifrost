@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Bifrost - RESTORE inn i en (gjerne fersk) installasjon.
 #
@@ -89,6 +89,15 @@ restore_data() {
       confirm "Overskrive ALL data (trafikk + config) fra $b?" || { echo "avbrutt"; exit 1; }
       echo "==> Database (volum) <- $b"
       docker compose up -d >/dev/null; wait_db
+      # The archive must hold a data directory for the PostgreSQL major version that runs here. An
+      # archive from another major version (one taken before a move to a newer PostgreSQL) cannot be
+      # started by this image, so it is refused before anything is touched.
+      local major; major="$(docker compose exec -T db printenv PG_MAJOR | tr -d '\r')"
+      if [ "$(tar xzOf "$pf" "./$major/docker/PG_VERSION" 2>/dev/null | tr -d '[:space:]')" != "$major" ]; then
+        echo "FEIL: arkivet er ikke en backup av PostgreSQL $major (f.eks. tatt for flyttingen til en nyere" >&2
+        echo "      PostgreSQL) — ingenting er endret. Restore det pa Bifrost-versjonen det ble tatt med." >&2
+        exit 8
+      fi
       docker compose stop db >/dev/null
       local cid; cid="$(docker compose ps -aq db)"
       # G-294: send filnavnet som POSISJONELT argument ($1) til den indre sh — aldri interpolert
@@ -96,7 +105,7 @@ restore_data() {
       # Pakk ut VED SIDEN AV eksisterende data først; bytt inn kun når utpakkingen lyktes. Feiler
       # tar (f.eks. full disk), står de gamle dataene urørt.
       if ! docker run --rm --volumes-from "$cid" -v "$(fdir "$pf"):/b:ro" alpine:3.25.1 sh -c '
-          D=/var/lib/postgresql/data; N="$D/.restore-new"
+          D=/var/lib/postgresql; N="$D/.restore-new"
           rm -rf "$N" && mkdir "$N" && tar xzf "/b/$1" -C "$N" || { rm -rf "$N"; exit 1; }
           find "$D" -mindepth 1 -maxdepth 1 ! -name .restore-new -exec rm -rf {} + &&
           find "$N" -mindepth 1 -maxdepth 1 -exec mv {} "$D"/ \; && rmdir "$N"' _ "$pb"; then

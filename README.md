@@ -50,7 +50,7 @@ docker compose logs -f poller            # watch it poll
 ```
 
 Open http://localhost:8123 (the host port is `PORT` in `.env`). The services are `db` (TimescaleDB, no
-published port), `webapp` (Flask) and `poller`; data lives in the `tsdata` volume. Memory limits suit a
+published port), `webapp` (Flask) and `poller`; data lives in the `pgdata` volume. Memory limits suit a
 small host (db 512M, webapp 512M, poller 128M) and can be changed in `docker-compose.yml`.
 
 ## First login
@@ -242,7 +242,8 @@ purpose). `restore.sh` restores unencrypted files without asking for a passphras
 
 **Restoring** overwrites all data: type `JA` (Norwegian for "yes") to confirm, or set `FORCE=1`. The file
 is checked first, so a wrong passphrase or a damaged file stops cleanly with the data intact. A cold
-(`.tgz`) restore needs the same `DB_PASSWORD` as the old server.
+(`.tgz`) restore needs the same `DB_PASSWORD` as the old server, and the same PostgreSQL major version:
+an archive taken before the move to PostgreSQL 18 is refused, with the data intact.
 
 **Moving to a new server:** take a backup on the old server, then on the new one (same Bifrost version):
 
@@ -261,12 +262,38 @@ curl localhost:8123/healthz
 ## Upgrading
 
 Run `git pull && docker compose up -d --build`. The `--build` is needed every time, because the code is
-built into the images. Data in the `tsdata` volume survives; only `docker compose down -v` deletes it.
+built into the images. Data in the `pgdata` volume survives; only `docker compose down -v` deletes it.
 Database changes are applied at start and are safe to repeat. Before moving to a **new TimescaleDB
 image**, take a backup: Bifrost updates the extension itself, and that cannot be undone. The way back is
 to restore that backup on the version it was taken with; the older image does not run on a database that
 has been updated. If `CHANGELOG.md` says peak scoping has changed, run `manage.py fold-peaks --reseed`
 once; it fills in from stored history and deletes nothing.
+
+### Moving to PostgreSQL 18
+
+Bifrost ran PostgreSQL 16 with its data in the `tsdata` volume. It now runs PostgreSQL 18 with its data
+in a new volume, `pgdata`, and the data has to be moved once. An installation that has not been moved
+does not start: the database stops with a message that names the script. After `git pull`, run the
+script instead of `docker compose up`:
+
+```bash
+./scripts/upgrade-postgres.sh
+```
+
+It stops Bifrost, reads the database out of the old volume with PostgreSQL 16, loads it into the new
+volume with PostgreSQL 18, compares the two (the row count of every table, the totals of the readings,
+the summaries, the chunks and the policies) and starts Bifrost only when they are the same. The old
+volume is only read. The dump and the two comparison files are kept in `./backup`.
+
+- **Before:** the installation must have run the version before this one, which updates TimescaleDB;
+  the script says so if it has not. The disk needs room for the dump and for the new volume.
+- **To go back:** check out the previous version and run `docker compose up -d --build`. It starts on
+  the old volume, as it was before the move.
+- **Afterwards:** the old volume stays until you remove it. When you no longer need the way back, free
+  the space with `docker compose down`, `docker volume rm <project>_tsdata` (see `docker volume ls`) and
+  `docker compose up -d`. Note that `docker compose down -v` deletes both volumes.
+
+A new installation starts directly on PostgreSQL 18 and needs none of this.
 
 ## Maintenance and command line
 

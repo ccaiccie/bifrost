@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Bifrost - KALD backup.
 #   Stopper stacken og tar tarball av database-volumet. Trafikkdata OG config
@@ -41,15 +41,16 @@ db_cid="$(docker compose ps -aq db)"
 [ -n "$db_cid" ] || { echo "Fant ikke db-containeren - kjor fra repo-roten."; exit 1; }
 
 echo "==> Database    -> tsdata-$STAMP.tgz$sfx$( encrypting && echo ' (kryptert)')"
+# The whole database mount is archived: PostgreSQL keeps its data in <major>/docker under it.
 # tar til STDOUT fra containeren; komprimering + (evt.) kryptering skjer på verten i pipen,
 # så ingen klartekst-tarball berører disk når kryptert. (alpine har ikke openssl → gjør det her.)
 tmp="$BACKUP_DIR/tsdata-$STAMP.tgz$sfx.partial"
 if encrypting; then
   docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
-    tar czf - -C /var/lib/postgresql/data . | enc_stream > "$tmp"
+    tar czf - -C /var/lib/postgresql . | enc_stream > "$tmp"
 else
   docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
-    tar czf - -C /var/lib/postgresql/data . > "$tmp"
+    tar czf - -C /var/lib/postgresql . > "$tmp"
 fi
 mv "$tmp" "$BACKUP_DIR/tsdata-$STAMP.tgz$sfx"
 

@@ -2,6 +2,24 @@
 
 ## 2.6.3 — PostgreSQL 18
 
+### Note — the database has to be moved; run the script instead of `docker compose up`
+
+After `git pull`, run `./scripts/upgrade-postgres.sh` once. Until it has run, the database does not
+start, and says so in its log. The installation must have run the version before this one first. See
+"Moving to PostgreSQL 18" in the README.
+
+- **PostgreSQL 18 (from 16):** the database image is `timescale/timescaledb:2.32.3-pg18`, and the data
+  lives in a new volume, `pgdata`. `scripts/upgrade-postgres.sh` moves the data from the old volume,
+  `tsdata`: it reads the old database with PostgreSQL 16, loads it into PostgreSQL 18 and starts Bifrost
+  only when the two hold the same data. The old volume is only read and stays as the way back; the
+  previous version starts on it as before.
+- **A start that would give an empty Bifrost is refused:** on an installation whose data is still in the
+  old volume, the database stops with a message that names the script, and the web application and the
+  poller are not started.
+- **Cold backup and restore** follow the new layout. A cold (`.tgz`) archive taken before the move cannot
+  be restored on PostgreSQL 18 and is refused with the data intact; a `pg_dump` backup taken with the
+  previous version can be restored.
+
 ## 2.6.2 — TimescaleDB 2.32.3 (2026-12-18)
 
 ### Note — take a backup before this update
