@@ -64,8 +64,8 @@ psycopg2-binary (libpq, OpenSSL, Kerberos, OpenLDAP and Cyrus SASL) and cryptogr
 ## Container images
 
 These are not in the repository either. Docker pulls them when Bifrost is built and started, and `alpine`
-when a cold backup or a restore runs; the exact tags are pinned in `webapp/Dockerfile`,
-`poller/Dockerfile`, `docker-compose.yml` and the backup and restore scripts.
+when a cold backup or a restore runs; the exact tags are pinned in `webapp/Dockerfile`, `poller/Dockerfile`,
+`db/Dockerfile` and the backup and restore scripts.
 
 | Image | Used for | License |
 |---|---|---|

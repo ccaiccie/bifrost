@@ -6,10 +6,11 @@ services:
     # (db.py ensure_timescaledb_uptodate kjører `ALTER EXTENSION timescaledb UPDATE`).
     # NB ved deploy på et eksisterende volum: TA BACKUP FØRST (engangs, ikke-destruktiv
     # men irreversibel SQL-migrering; kort sesjonsforstyrrelse under oppgraderingen).
-    image: timescale/timescaledb:2.32.3-pg18
-    # In front of the image's own entrypoint: clears an unfinished move from PostgreSQL 16 before
-    # the database is started (db/pg-guard.sh).
-    entrypoint: ["/bin/sh", "/usr/local/bin/bifrost-pg-guard.sh"]
+    # TimescaleDB on PostgreSQL 18 with Bifrost's start scripts built in (db/Dockerfile): the
+    # entrypoint clears an unfinished move from PostgreSQL 16 before the database is started.
+    build:
+      context: ./db
+      target: db
     depends_on:
       pg16export:
         condition: service_completed_successfully
@@ -52,11 +53,7 @@ services:
       - pgdata:/var/lib/postgresql
       # The PostgreSQL 16 volume from before the move, read-only: is there a database to move?
       - tsdata:/pg16:ro
-      - ./db/pg-guard.sh:/usr/local/bin/bifrost-pg-guard.sh:ro
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      # Loads the PostgreSQL 16 database when the new volume is created (db/pg16-import.sh).
-      - ./db/pg16-import.sh:/docker-entrypoint-initdb.d/02-pg16-import.sh:ro
-      - ./db/pg-move-fingerprint.sql:/pg-move-fingerprint.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bifrost"]
       interval: 5s
@@ -71,8 +68,9 @@ services:
   # Runs to its end before db starts. On an installation that ran PostgreSQL 16 it reads the database
   # out of the old volume, for db to load into PostgreSQL 18 (db/pg16-export.sh). Otherwise it does nothing.
   pg16export:
-    image: timescale/timescaledb:2.32.3-pg16
-    entrypoint: ["/bin/sh", "/usr/local/bin/bifrost-pg16-export.sh"]
+    build:
+      context: ./db
+      target: pg16export
     environment:
       POSTGRES_USER: bifrost
       POSTGRES_PASSWORD: ${DB_PASSWORD:-bifrost}
@@ -81,8 +79,6 @@ services:
     volumes:
       - tsdata:/var/lib/postgresql/data
       - pgdata:/pgnew
-      - ./db/pg16-export.sh:/usr/local/bin/bifrost-pg16-export.sh:ro
-      - ./db/pg-move-fingerprint.sql:/pg-move-fingerprint.sql:ro
     deploy:
       resources:
         limits:

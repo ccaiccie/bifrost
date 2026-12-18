@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """THIRD_PARTY_LICENSES.md covers everything Bifrost builds on.
 
@@ -55,7 +55,7 @@ def requirements():
 
 def images():
     found = set()
-    for path in ("webapp/Dockerfile", "poller/Dockerfile"):
+    for path in ("webapp/Dockerfile", "poller/Dockerfile", "db/Dockerfile"):
         with open(os.path.join(ROOT, path), encoding="utf-8") as f:
             found |= {m.group(1) for m in re.finditer(r"^FROM\s+(\S+)", f.read(), re.M)}
     with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as f:

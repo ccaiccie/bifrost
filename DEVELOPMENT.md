@@ -16,6 +16,7 @@ README under [Development](README.md#development).
 | `webapp/lang/` | Language packs: `no.json` (the reference) and `en.json` |
 | `webapp/tests/` | `test_*.py` unit tests, `citest_*.py` integration tests (need a database), `livecheck_mapsources.py` |
 | `db/schema.sql` | Initializes a fresh data volume (the `if_sample` table only); everything else is created at startup |
+| `db/Dockerfile` | The database images: TimescaleDB with the start scripts below built in |
 | `db/pg16-export.sh`, `db/pg16-import.sh`, `db/pg-guard.sh`, `db/pg-move-fingerprint.sql` | The move from PostgreSQL 16 to 18 at start: read the old volume, load and compare in the new one, clear an unfinished move |
 | `scripts/` | Backup and restore |
 | `.gitea/workflows/`, `.github/workflows/` | CI on the internal Gitea and on GitHub, with the same checks in both |
@@ -114,7 +115,7 @@ in `tests/livecheck_mapsources.py`. Guard: `test_mapsources`, `livecheck_mapsour
 ## Dependencies
 
 Python packages are pinned exactly, including indirect ones, in `webapp/requirements.txt` and
-`poller/requirements.txt`; images are pinned in the Dockerfiles and `docker-compose.yml`. A new package, vendored
+`poller/requirements.txt`; images are pinned in the Dockerfiles and the backup and restore scripts. A new package, vendored
 file or image gets a row in `THIRD_PARTY_LICENSES.md`, with the license read at the source. Guard:
 `test_third_party`.
 
