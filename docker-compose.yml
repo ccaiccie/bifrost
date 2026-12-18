@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v1.8.1
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.2
 # SPDX-License-Identifier: AGPL-3.0-or-later
 services:
   db:
@@ -6,7 +6,7 @@ services:
     # (db.py ensure_timescaledb_uptodate kjører `ALTER EXTENSION timescaledb UPDATE`).
     # NB ved deploy på et eksisterende volum: TA BACKUP FØRST (engangs, ikke-destruktiv
     # men irreversibel SQL-migrering; kort sesjonsforstyrrelse under oppgraderingen).
-    image: timescale/timescaledb:2.28.0-pg16
+    image: timescale/timescaledb:2.32.3-pg16
     # Eksplisitte minneparametre. -c vinner over postgresql.conf, så dette
     # gjelder også på et allerede initialisert volum (timescaledb-tune re-tuner
     # ikke eksisterende volumer). Dimensjonert for en liten arbeidsmengde.

@@ -2,6 +2,18 @@
 
 ## 2.6.2 — TimescaleDB 2.32.3
 
+### Note — take a backup before this update
+
+The database image changes, and Bifrost updates the TimescaleDB extension itself the first time the web
+application starts. That cannot be undone. Take a cold backup first (`./scripts/backup-cold.sh`); the way
+back is to restore it on the version it was taken with.
+
+- **TimescaleDB 2.32.3 (from 2.28.0) on PostgreSQL 16:** the database image is
+  `timescale/timescaledb:2.32.3-pg16`, on the same data volume. The stored readings, the hourly and daily
+  summaries and the compression and retention rules are kept as they are. While the extension is updated,
+  the database log shows a few `FATAL` lines (`"timescaledb" already loaded with a different version`,
+  `terminating background worker`); they belong to the update. Bifrost works as before.
+
 ## 2.6.1 — The web server starts without an error in the log (2026-12-18)
 
 - **No `Control server error` at start:** with gunicorn 27 the web application logged `Control server

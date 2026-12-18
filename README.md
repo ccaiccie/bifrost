@@ -263,9 +263,10 @@ curl localhost:8123/healthz
 Run `git pull && docker compose up -d --build`. The `--build` is needed every time, because the code is
 built into the images. Data in the `tsdata` volume survives; only `docker compose down -v` deletes it.
 Database changes are applied at start and are safe to repeat. Before moving to a **new TimescaleDB
-image**, take a backup: Bifrost updates the extension itself, and that cannot be undone. If
-`CHANGELOG.md` says peak scoping has changed, run `manage.py fold-peaks --reseed` once; it fills in from
-stored history and deletes nothing.
+image**, take a backup: Bifrost updates the extension itself, and that cannot be undone. The way back is
+to restore that backup on the version it was taken with; the older image does not run on a database that
+has been updated. If `CHANGELOG.md` says peak scoping has changed, run `manage.py fold-peaks --reseed`
+once; it fills in from stored history and deletes nothing.
 
 ## Maintenance and command line
 
