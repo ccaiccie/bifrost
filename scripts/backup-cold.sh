@@ -40,6 +40,16 @@ docker compose stop
 db_cid="$(docker compose ps -aq db)"
 [ -n "$db_cid" ] || { echo "Fant ikke db-containeren - kjor fra repo-roten."; exit 1; }
 
+# The archive is of the PostgreSQL data under the database mount. An installation whose move to the
+# current PostgreSQL has not been completed runs from the old volume instead, and an archive taken
+# here would not hold the database.
+if ! docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
+     sh -c 'ls /var/lib/postgresql/*/docker/PG_VERSION >/dev/null 2>&1'; then
+  echo "FEIL: databasen er ikke flyttet til gjeldende PostgreSQL enna (se 'docker compose logs db')." >&2
+  echo "      Kald backup tar ikke med det gamle volumet. Bruk ./scripts/backup-hot.sh." >&2
+  exit 9
+fi
+
 echo "==> Database    -> tsdata-$STAMP.tgz$sfx$( encrypting && echo ' (kryptert)')"
 # The whole database mount is archived: PostgreSQL keeps its data in <major>/docker under it.
 # A database that the move from PostgreSQL 16 has set aside (.replaced-*) is not part of the backup.

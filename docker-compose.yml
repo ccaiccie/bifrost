@@ -6,14 +6,10 @@ services:
     # (db.py ensure_timescaledb_uptodate kjører `ALTER EXTENSION timescaledb UPDATE`).
     # NB ved deploy på et eksisterende volum: TA BACKUP FØRST (engangs, ikke-destruktiv
     # men irreversibel SQL-migrering; kort sesjonsforstyrrelse under oppgraderingen).
-    # TimescaleDB on PostgreSQL 18 with Bifrost's start scripts built in (db/Dockerfile): the
-    # entrypoint clears an unfinished move from PostgreSQL 16 before the database is started.
-    build:
-      context: ./db
-      target: db
-    depends_on:
-      pg16export:
-        condition: service_completed_successfully
+    # TimescaleDB on PostgreSQL 18, built with Bifrost's start scripts (db/Dockerfile). An
+    # installation with its data in the PostgreSQL 16 volume is moved when this service starts,
+    # and runs on PostgreSQL 16 as before if the move cannot be completed (db/pg-guard.sh).
+    build: ./db
     # Eksplisitte minneparametre. -c vinner over postgresql.conf, så dette
     # gjelder også på et allerede initialisert volum (timescaledb-tune re-tuner
     # ikke eksisterende volumer). Dimensjonert for en liten arbeidsmengde.
@@ -51,8 +47,8 @@ services:
     volumes:
       # PostgreSQL 18 keeps its data in a directory named after the major version, under this mount.
       - pgdata:/var/lib/postgresql
-      # The PostgreSQL 16 volume from before the move, read-only: is there a database to move?
-      - tsdata:/pg16:ro
+      # The PostgreSQL 16 volume from before the move.
+      - tsdata:/pg16
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bifrost"]
@@ -64,26 +60,6 @@ services:
         limits:
           memory: 512M
     restart: unless-stopped
-
-  # Runs to its end before db starts. On an installation that ran PostgreSQL 16 it reads the database
-  # out of the old volume, for db to load into PostgreSQL 18 (db/pg16-export.sh). Otherwise it does nothing.
-  pg16export:
-    build:
-      context: ./db
-      target: pg16export
-    environment:
-      POSTGRES_USER: bifrost
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-bifrost}
-      POSTGRES_DB: bifrost
-      TZ: Europe/Oslo
-    volumes:
-      - tsdata:/var/lib/postgresql/data
-      - pgdata:/pgnew
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-    restart: "no"
 
   webapp:
     build: ./webapp

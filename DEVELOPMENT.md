@@ -16,8 +16,9 @@ README under [Development](README.md#development).
 | `webapp/lang/` | Language packs: `no.json` (the reference) and `en.json` |
 | `webapp/tests/` | `test_*.py` unit tests, `citest_*.py` integration tests (need a database), `livecheck_mapsources.py` |
 | `db/schema.sql` | Initializes a fresh data volume (the `if_sample` table only); everything else is created at startup |
-| `db/Dockerfile` | The database images: TimescaleDB with the start scripts below built in |
-| `db/pg16-export.sh`, `db/pg16-import.sh`, `db/pg-guard.sh`, `db/pg-move-fingerprint.sql` | The move from PostgreSQL 16 to 18 at start: read the old volume, load and compare in the new one, clear an unfinished move |
+| `db/Dockerfile` | The database image: TimescaleDB on PostgreSQL 18, with the start scripts below and a small PostgreSQL 16 |
+| `db/pg-guard.sh` | Entrypoint of the `db` service: decides at every start between PostgreSQL 18, the move from PostgreSQL 16, and PostgreSQL 16 on the old volume when the move cannot be completed |
+| `db/pg16-export.sh`, `db/pg16-import.sh`, `db/pg-move-fingerprint.sql` | The two halves of the move, and the counts that must be the same on both sides |
 | `scripts/` | Backup and restore |
 | `.gitea/workflows/`, `.github/workflows/` | CI on the internal Gitea and on GitHub, with the same checks in both |
 

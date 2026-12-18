@@ -273,26 +273,32 @@ once; it fills in from stored history and deletes nothing.
 
 Bifrost ran PostgreSQL 16 with its data in the `tsdata` volume. It now runs PostgreSQL 18 with its data
 in a new volume, `pgdata`. The data is moved by the ordinary upgrade, `docker compose up -d --build`,
-with nothing else to run:
+with nothing else to run, and Bifrost can be running when the upgrade is started. When the database
+container starts, it:
 
-1. The `pg16export` service starts PostgreSQL 16 on the old volume, reads the database out and stops.
-2. The `db` service creates the PostgreSQL 18 database, loads the data and compares the two: the row
-   count of every table, the totals of the readings, the summaries, the chunks and the policies.
-3. Only when they are the same is the move marked as done and the database started. The web application
+1. starts PostgreSQL 16 on the old volume, updates TimescaleDB there if needed, reads the database out
+   and stops PostgreSQL 16 again;
+2. creates the PostgreSQL 18 database, loads the data and compares the two: the row count of every
+   table, the totals of the readings, the summaries, the chunks and the policies;
+3. marks the move as done only when they are the same, and starts PostgreSQL 18. The web application
    and the poller wait for it.
 
-`docker compose logs pg16export db` shows each step. The old volume is kept, and the disk needs room for
-a dump and for the new volume while the move runs.
+`docker compose logs db` shows each step. The old volume is kept, and the disk needs room for a dump and
+for the new volume while the move runs.
 
-What happens when something is not as expected, still with only `docker compose up -d --build`:
+**Bifrost comes up also when the move cannot be completed.** If the old database cannot be read out,
+the disk is too full for a second copy, or the load fails twice, the database container runs
+PostgreSQL 16 on the old volume, as before the move, and says so in capitals in its log. Nothing is
+lost, and the move is tried again the next time the database is started. Until then a cold backup is
+refused, since it would not hold the database; `backup-hot.sh` works.
 
-- **The move is interrupted** (power loss, a full disk, a container that is stopped): the unfinished
-  PostgreSQL 18 database is cleared at the next start and the move is done again from the old volume.
-- **The old database cannot be read, or the disk is too full for a second copy:** the database is not
-  started, the log of `pg16export` says why, and nothing is changed; the next start tries again.
-- **The installation has not run the version before this one:** TimescaleDB in the old database is
-  updated first, the way that version does it, and the move continues.
-- **The earlier version has been run again after the move:** the old volume then holds the newest data
+What else is handled, still with only `docker compose up -d --build`:
+
+- **The move is interrupted** (power loss, a container that is stopped): the unfinished PostgreSQL 18
+  database is cleared at the next start and the move is done again from the old volume.
+- **The installation has skipped versions:** TimescaleDB in the old database is updated first, and the
+  move continues.
+- **An earlier version has been run again after the move:** the old volume then holds the newest data
   and is moved again. The PostgreSQL 18 database it replaces is set aside in the new volume as
   `.replaced-18-<time>`, not deleted, and is left out of cold backups.
 

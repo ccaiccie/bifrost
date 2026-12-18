@@ -5,18 +5,23 @@
 ### Note — the database is moved at the first start
 
 The ordinary upgrade, `docker compose up -d --build`, moves the database to PostgreSQL 18; there is
-nothing else to run. The first start takes longer than usual, and the disk needs room for a second copy
-of the database. See "Moving to PostgreSQL 18" in the README.
+nothing else to run, and Bifrost can be running when it is started. The first start takes longer than
+usual, and the disk needs room for a second copy of the database. See "Moving to PostgreSQL 18" in the
+README.
 
-- **PostgreSQL 18 (from 16):** the database image is `timescale/timescaledb:2.32.3-pg18`, and the data
-  lives in a new volume, `pgdata`. At the first start the database is read out of the old volume,
-  `tsdata`, with PostgreSQL 16 and loaded into PostgreSQL 18, and the two are compared before the
-  database is started. The old volume is kept as the way back; the previous version starts on it as
-  before.
+- **PostgreSQL 18 (from 16):** the database runs TimescaleDB 2.32.3 on PostgreSQL 18, and the data lives
+  in a new volume, `pgdata`. At the first start the database is read out of the old volume, `tsdata`,
+  with PostgreSQL 16 and loaded into PostgreSQL 18, and the two are compared before the database is
+  started. The old volume is kept as the way back; the previous version starts on it as before.
+- **Bifrost comes up also when the move cannot be completed:** if the old database cannot be read out,
+  the disk is too full, or the load fails, Bifrost runs on PostgreSQL 16 and the old volume as before,
+  says so in the log of the database, and tries the move again at the next start.
 - **A move that does not go as expected is handled at the next start:** an interrupted move is cleared
-  and done again, an installation that skipped the version before this one gets its TimescaleDB updated
-  first, and if the earlier version has been run again after the move, the old volume is moved again and
-  the PostgreSQL 18 database it replaces is set aside, not deleted.
+  and done again, an installation that has skipped versions gets its TimescaleDB updated first, and if
+  an earlier version has been run again after the move, the old volume is moved again and the
+  PostgreSQL 18 database it replaces is set aside, not deleted.
+- **The database image is built** from `db/Dockerfile`, like the web application and the poller, with
+  the start scripts and both PostgreSQL versions in it.
 - **Cold backup and restore** follow the new layout. A cold (`.tgz`) archive taken before the move cannot
   be restored on PostgreSQL 18 and is refused with the data intact; a `pg_dump` backup taken with the
   previous version can be restored.
