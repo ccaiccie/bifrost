@@ -288,8 +288,8 @@ What happens when something is not as expected, still with only `docker compose 
 
 - **The move is interrupted** (power loss, a full disk, a container that is stopped): the unfinished
   PostgreSQL 18 database is cleared at the next start and the move is done again from the old volume.
-- **The old database cannot be read:** the database is not started and nothing is changed; the next
-  start tries again.
+- **The old database cannot be read, or the disk is too full for a second copy:** the database is not
+  started, the log of `pg16export` says why, and nothing is changed; the next start tries again.
 - **The installation has not run the version before this one:** TimescaleDB in the old database is
   updated first, the way that version does it, and the move continues.
 - **The earlier version has been run again after the move:** the old volume then holds the newest data

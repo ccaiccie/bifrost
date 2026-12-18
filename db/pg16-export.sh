@@ -55,6 +55,21 @@ if [ "$in_use" = "1" ] && [ ! -e "$WORKING" ]; then
   rm -f "$MARKER"
 fi
 
+# The move writes a dump and a second copy of the database, and PostgreSQL 16 cannot even start on a
+# full disk. Say so in plain words instead of failing somewhere further down.
+free_kb() { df -Pk "$1" | awk 'NR==2 { print $4 }'; }
+disk() {
+  for v in "old volume (tsdata):$OLD" "new volume (pgdata):$NEW"; do
+    df -Ph "${v#*:}" | awk -v name="${v%%:*}" 'NR==2 { printf "  %s: %s free of %s (%s used)\n", name, $4, $2, $5 }' >&2
+  done
+}
+need_kb="$(du -sk "$OLD" | cut -f1)"
+if [ "$(free_kb "$NEW")" -lt "$need_kb" ] || [ "$(free_kb "$OLD")" -lt 65536 ]; then
+  disk
+  die "not enough free disk to move the database: about $((need_kb / 1024)) MB is needed for the new copy.
+  Free some space and start Bifrost again. Nothing has been changed."
+fi
+
 say "moving the database to PostgreSQL 18: reading the PostgreSQL 16 volume"
 rm -f "$DUMP" "$DUMP.partial" "$BEFORE" "$LSNFILE"
 # PostgreSQL 18 writes the result of the move here as the postgres user.
@@ -72,6 +87,7 @@ if ! gosu postgres pg_ctl -D "$OLD" -w -t 600 -l "$PGLOG" \
   start >/dev/null; then
   echo "pg16export: PostgreSQL 16 said:" >&2
   cat "$PGLOG" >&2 || true
+  disk
   die "PostgreSQL 16 did not start on the old volume."
 fi
 trap stop16 EXIT
