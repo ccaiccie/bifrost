@@ -1,5 +1,7 @@
 # Changelog
 
+## 2.6.1 — The web server starts without an error in the log
+
 ## 2.6.0 — Dependencies updated
 
 - **Python packages updated:** psycopg2-binary 2.9.13 (from 2.9.10), pysnmp 7.1.37 (from 7.1.27), requests
