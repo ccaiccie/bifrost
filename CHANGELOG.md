@@ -18,6 +18,10 @@
   before.
 - **Cold backup and restore** run their short-lived helper container on alpine 3.25.1 (from 3.24.2). The
   backup files are the same, and a backup taken earlier is restored as before.
+- **SNMPv3 with encryption is polled:** the poller could not read a device that uses SNMPv3 with
+  privacy (AES or DES), because the cryptography package was missing from its image; the device could
+  be added in the web application, and then never got any data. The package is now installed in the
+  poller. SNMPv1, v2c and SNMPv3 without privacy were not affected.
 
 ## 2.5.4 — Quick start, password rule (2026-11-23)
 

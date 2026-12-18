@@ -2,5 +2,9 @@
 pysnmp==7.1.37
 psycopg2-binary==2.9.13
 tzdata==2026.6
+# pysnmp encrypts SNMPv3 (AES, DES) with cryptography and does not install it itself.
+cryptography==51.0.1
 # Indirekte
 pyasn1==0.6.5
+cffi==2.1.1
+pycparser==3.12

@@ -34,10 +34,10 @@ the packages that are only pulled in by others.
 | blinker | MIT | webapp |
 | cbor2 | MIT | webapp |
 | certifi | MPL-2.0 | webapp |
-| cffi | MIT-0 | webapp |
+| cffi | MIT-0 | webapp, poller |
 | charset-normalizer | MIT | webapp |
 | click | BSD-3-Clause | webapp |
-| cryptography | Apache-2.0 OR BSD-3-Clause | webapp |
+| cryptography | Apache-2.0 OR BSD-3-Clause | webapp, poller |
 | Flask | BSD-3-Clause | webapp |
 | gunicorn | MIT | webapp |
 | idna | BSD-3-Clause | webapp |
@@ -48,7 +48,7 @@ the packages that are only pulled in by others.
 | psycopg2-binary | LGPL-3.0-or-later, with an exception for linking with OpenSSL | webapp, poller |
 | pyasn1 | BSD-2-Clause | webapp, poller |
 | pyasn1_modules | BSD-2-Clause | webapp |
-| pycparser | BSD-3-Clause | webapp |
+| pycparser | BSD-3-Clause | webapp, poller |
 | pyOpenSSL | Apache-2.0 | webapp |
 | pysnmp | BSD-2-Clause | webapp, poller |
 | requests | Apache-2.0 | webapp |
