@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.6.2 — TimescaleDB 2.32.3
+## 2.6.3 — PostgreSQL 18
+
+## 2.6.2 — TimescaleDB 2.32.3 (2026-12-18)
 
 ### Note — take a backup before this update
 
