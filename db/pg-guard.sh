@@ -1,29 +1,41 @@
 #!/bin/sh
 # Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Entrypoint for the db service.
-#   An installation that ran PostgreSQL 16 has its data in the old volume, mounted read-only at /pg16.
-#   Starting PostgreSQL 18 on the new, empty volume would give an empty Bifrost beside the real data, so
-#   the start is refused until the data has been moved with scripts/upgrade-postgres.sh (which puts
-#   the file .bifrost-pg-move in the new volume while it works). A new installation has an empty old
-#   volume and starts as usual.
+# Entrypoint of the db service, in front of the image's own.
+#   The move from PostgreSQL 16 (db/pg16-export.sh, db/pg16-import.sh) loads the old database while
+#   PostgreSQL 18 creates its new one. If that was interrupted, the new data directory holds an
+#   unfinished database that PostgreSQL would start as if it were complete. It is cleared here, so
+#   the move starts over from the old volume, which is never changed.
 set -eu
 
-if [ -s /pg16/PG_VERSION ] && [ ! -s "$PGDATA/PG_VERSION" ] && [ ! -e /var/lib/postgresql/.bifrost-pg-move ]; then
-  cat >&2 <<'MSG'
+ROOT=/var/lib/postgresql
+WORKING="$ROOT/.bifrost-pg-move"
+
+if [ -e "$WORKING" ]; then
+  echo "pg-guard: an earlier move to PostgreSQL 18 did not complete; clearing it and starting over" >&2
+  rm -rf "$PGDATA" "$ROOT/.bifrost-pg18.after"
+fi
+
+if [ -s /pg16/PG_VERSION ] && [ ! -s "$PGDATA/PG_VERSION" ]; then
+  # PostgreSQL 16 data, no PostgreSQL 18 database and no dump to load: db was started without the
+  # pg16export service. Starting now would give an empty Bifrost beside the real data.
+  if [ ! -s "$ROOT/.bifrost-pg16.dump" ]; then
+    cat >&2 <<'MSG'
 
 Bifrost: the database has not been moved to PostgreSQL 18 yet.
 
-  This installation has its data in the PostgreSQL 16 volume (tsdata). This version of Bifrost
-  runs PostgreSQL 18 on a new volume (pgdata), and the data has to be moved there first.
-  Nothing has been changed, and the old data is untouched.
+  The data is in the PostgreSQL 16 volume (tsdata) and is untouched. The move happens by itself
+  when Bifrost is started in the ordinary way:
 
-  Run this from the repository root:
-
-      ./scripts/upgrade-postgres.sh
+      docker compose up -d --build
 
 MSG
-  exit 1
+    exit 1
+  fi
+  # A move is about to start. The file is there from before the new database is created until the
+  # move has been verified, so an interruption at any point in between is cleared at the next start.
+  touch "$WORKING"
+  chown postgres:postgres "$WORKING"
 fi
 
 exec docker-entrypoint.sh "$@"

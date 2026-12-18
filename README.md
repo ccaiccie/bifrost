@@ -272,28 +272,34 @@ once; it fills in from stored history and deletes nothing.
 ### Moving to PostgreSQL 18
 
 Bifrost ran PostgreSQL 16 with its data in the `tsdata` volume. It now runs PostgreSQL 18 with its data
-in a new volume, `pgdata`, and the data has to be moved once. An installation that has not been moved
-does not start: the database stops with a message that names the script. After `git pull`, run the
-script instead of `docker compose up`:
+in a new volume, `pgdata`. The data is moved by the ordinary upgrade, `docker compose up -d --build`,
+with nothing else to run:
 
-```bash
-./scripts/upgrade-postgres.sh
-```
+1. The `pg16export` service starts PostgreSQL 16 on the old volume, reads the database out and stops.
+2. The `db` service creates the PostgreSQL 18 database, loads the data and compares the two: the row
+   count of every table, the totals of the readings, the summaries, the chunks and the policies.
+3. Only when they are the same is the move marked as done and the database started. The web application
+   and the poller wait for it.
 
-It stops Bifrost, reads the database out of the old volume with PostgreSQL 16, loads it into the new
-volume with PostgreSQL 18, compares the two (the row count of every table, the totals of the readings,
-the summaries, the chunks and the policies) and starts Bifrost only when they are the same. The old
-volume is only read. The dump and the two comparison files are kept in `./backup`.
+`docker compose logs pg16export db` shows each step. The old volume is kept, and the disk needs room for
+a dump and for the new volume while the move runs.
 
-- **Before:** the installation must have run the version before this one, which updates TimescaleDB;
-  the script says so if it has not. The disk needs room for the dump and for the new volume.
-- **To go back:** check out the previous version and run `docker compose up -d --build`. It starts on
-  the old volume, as it was before the move.
-- **Afterwards:** the old volume stays until you remove it. When you no longer need the way back, free
-  the space with `docker compose down`, `docker volume rm <project>_tsdata` (see `docker volume ls`) and
-  `docker compose up -d`. Note that `docker compose down -v` deletes both volumes.
+What happens when something is not as expected, still with only `docker compose up -d --build`:
 
-A new installation starts directly on PostgreSQL 18 and needs none of this.
+- **The move is interrupted** (power loss, a full disk, a container that is stopped): the unfinished
+  PostgreSQL 18 database is cleared at the next start and the move is done again from the old volume.
+- **The old database cannot be read:** the database is not started and nothing is changed; the next
+  start tries again.
+- **The installation has not run the version before this one:** TimescaleDB in the old database is
+  updated first, the way that version does it, and the move continues.
+- **The earlier version has been run again after the move:** the old volume then holds the newest data
+  and is moved again. The PostgreSQL 18 database it replaces is set aside in the new volume as
+  `.replaced-18-<time>`, not deleted, and is left out of cold backups.
+
+To go back, check out the previous version and run `docker compose up -d --build`; it starts on the old
+volume. When the way back is no longer needed, free the space with `docker compose down`,
+`docker volume rm <project>_tsdata` (see `docker volume ls`) and `docker compose up -d`. Note that
+`docker compose down -v` deletes both volumes. A new installation starts directly on PostgreSQL 18.
 
 ## Maintenance and command line
 

@@ -16,8 +16,8 @@ README under [Development](README.md#development).
 | `webapp/lang/` | Language packs: `no.json` (the reference) and `en.json` |
 | `webapp/tests/` | `test_*.py` unit tests, `citest_*.py` integration tests (need a database), `livecheck_mapsources.py` |
 | `db/schema.sql` | Initializes a fresh data volume (the `if_sample` table only); everything else is created at startup |
-| `db/pg-guard.sh` | Entrypoint of the `db` service: refuses to start on an empty volume while the PostgreSQL 16 volume holds data |
-| `scripts/` | Backup, restore and the move to PostgreSQL 18 (`upgrade-postgres.sh`) |
+| `db/pg16-export.sh`, `db/pg16-import.sh`, `db/pg-guard.sh`, `db/pg-move-fingerprint.sql` | The move from PostgreSQL 16 to 18 at start: read the old volume, load and compare in the new one, clear an unfinished move |
+| `scripts/` | Backup and restore |
 | `.gitea/workflows/`, `.github/workflows/` | CI on the internal Gitea and on GitHub, with the same checks in both |
 
 The modules in `webapp/`:

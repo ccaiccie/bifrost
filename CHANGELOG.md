@@ -2,20 +2,21 @@
 
 ## 2.6.3 — PostgreSQL 18
 
-### Note — the database has to be moved; run the script instead of `docker compose up`
+### Note — the database is moved at the first start
 
-After `git pull`, run `./scripts/upgrade-postgres.sh` once. Until it has run, the database does not
-start, and says so in its log. The installation must have run the version before this one first. See
-"Moving to PostgreSQL 18" in the README.
+The ordinary upgrade, `docker compose up -d --build`, moves the database to PostgreSQL 18; there is
+nothing else to run. The first start takes longer than usual, and the disk needs room for a second copy
+of the database. See "Moving to PostgreSQL 18" in the README.
 
 - **PostgreSQL 18 (from 16):** the database image is `timescale/timescaledb:2.32.3-pg18`, and the data
-  lives in a new volume, `pgdata`. `scripts/upgrade-postgres.sh` moves the data from the old volume,
-  `tsdata`: it reads the old database with PostgreSQL 16, loads it into PostgreSQL 18 and starts Bifrost
-  only when the two hold the same data. The old volume is only read and stays as the way back; the
-  previous version starts on it as before.
-- **A start that would give an empty Bifrost is refused:** on an installation whose data is still in the
-  old volume, the database stops with a message that names the script, and the web application and the
-  poller are not started.
+  lives in a new volume, `pgdata`. At the first start the database is read out of the old volume,
+  `tsdata`, with PostgreSQL 16 and loaded into PostgreSQL 18, and the two are compared before the
+  database is started. The old volume is kept as the way back; the previous version starts on it as
+  before.
+- **A move that does not go as expected is handled at the next start:** an interrupted move is cleared
+  and done again, an installation that skipped the version before this one gets its TimescaleDB updated
+  first, and if the earlier version has been run again after the move, the old volume is moved again and
+  the PostgreSQL 18 database it replaces is set aside, not deleted.
 - **Cold backup and restore** follow the new layout. A cold (`.tgz`) archive taken before the move cannot
   be restored on PostgreSQL 18 and is refused with the data intact; a `pg_dump` backup taken with the
   previous version can be restored.

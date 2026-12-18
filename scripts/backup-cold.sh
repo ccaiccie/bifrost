@@ -42,15 +42,16 @@ db_cid="$(docker compose ps -aq db)"
 
 echo "==> Database    -> tsdata-$STAMP.tgz$sfx$( encrypting && echo ' (kryptert)')"
 # The whole database mount is archived: PostgreSQL keeps its data in <major>/docker under it.
+# A database that the move from PostgreSQL 16 has set aside (.replaced-*) is not part of the backup.
 # tar til STDOUT fra containeren; komprimering + (evt.) kryptering skjer på verten i pipen,
 # så ingen klartekst-tarball berører disk når kryptert. (alpine har ikke openssl → gjør det her.)
 tmp="$BACKUP_DIR/tsdata-$STAMP.tgz$sfx.partial"
 if encrypting; then
   docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
-    tar czf - -C /var/lib/postgresql . | enc_stream > "$tmp"
+    tar czf - -C /var/lib/postgresql --exclude './.replaced-*' . | enc_stream > "$tmp"
 else
   docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
-    tar czf - -C /var/lib/postgresql . > "$tmp"
+    tar czf - -C /var/lib/postgresql --exclude './.replaced-*' . > "$tmp"
 fi
 mv "$tmp" "$BACKUP_DIR/tsdata-$STAMP.tgz$sfx"
 

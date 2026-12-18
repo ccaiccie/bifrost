@@ -7,9 +7,12 @@ services:
     # NB ved deploy på et eksisterende volum: TA BACKUP FØRST (engangs, ikke-destruktiv
     # men irreversibel SQL-migrering; kort sesjonsforstyrrelse under oppgraderingen).
     image: timescale/timescaledb:2.32.3-pg18
-    # Refuses to start PostgreSQL 18 on an empty volume while the old PostgreSQL 16 volume holds
-    # data; see db/pg-guard.sh and scripts/upgrade-postgres.sh.
+    # In front of the image's own entrypoint: clears an unfinished move from PostgreSQL 16 before
+    # the database is started (db/pg-guard.sh).
     entrypoint: ["/bin/sh", "/usr/local/bin/bifrost-pg-guard.sh"]
+    depends_on:
+      pg16export:
+        condition: service_completed_successfully
     # Eksplisitte minneparametre. -c vinner over postgresql.conf, så dette
     # gjelder også på et allerede initialisert volum (timescaledb-tune re-tuner
     # ikke eksisterende volumer). Dimensjonert for en liten arbeidsmengde.
@@ -47,10 +50,13 @@ services:
     volumes:
       # PostgreSQL 18 keeps its data in a directory named after the major version, under this mount.
       - pgdata:/var/lib/postgresql
-      # The PostgreSQL 16 volume from before the move, read-only, so the guard can see whether it has data.
+      # The PostgreSQL 16 volume from before the move, read-only: is there a database to move?
       - tsdata:/pg16:ro
       - ./db/pg-guard.sh:/usr/local/bin/bifrost-pg-guard.sh:ro
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # Loads the PostgreSQL 16 database when the new volume is created (db/pg16-import.sh).
+      - ./db/pg16-import.sh:/docker-entrypoint-initdb.d/02-pg16-import.sh:ro
+      - ./db/pg-move-fingerprint.sql:/pg-move-fingerprint.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bifrost"]
       interval: 5s
@@ -62,17 +68,11 @@ services:
           memory: 512M
     restart: unless-stopped
 
-  # Only for scripts/upgrade-postgres.sh: PostgreSQL 16 on the old volume, to read the data out of it.
-  # It is in a profile of its own and is never started by `docker compose up`.
-  db16:
+  # Runs to its end before db starts. On an installation that ran PostgreSQL 16 it reads the database
+  # out of the old volume, for db to load into PostgreSQL 18 (db/pg16-export.sh). Otherwise it does nothing.
+  pg16export:
     image: timescale/timescaledb:2.32.3-pg16
-    profiles: ["pg16"]
-    command:
-      - postgres
-      - -c
-      - shared_preload_libraries=timescaledb
-      - -c
-      - max_connections=30
+    entrypoint: ["/bin/sh", "/usr/local/bin/bifrost-pg16-export.sh"]
     environment:
       POSTGRES_USER: bifrost
       POSTGRES_PASSWORD: ${DB_PASSWORD:-bifrost}
@@ -80,11 +80,9 @@ services:
       TZ: Europe/Oslo
     volumes:
       - tsdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bifrost"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - pgdata:/pgnew
+      - ./db/pg16-export.sh:/usr/local/bin/bifrost-pg16-export.sh:ro
+      - ./db/pg-move-fingerprint.sql:/pg-move-fingerprint.sql:ro
     deploy:
       resources:
         limits:
