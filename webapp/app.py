@@ -2501,10 +2501,10 @@ def discover():
         if s and s.get("name"):
             gps = ("GPS %.4f, %.4f" % (s["lat"], s["lon"])) if (s.get("lat") is not None and s.get("lon") is not None) else i18n.t("msg.app.no_gps")
             netbox_note = ((netbox_note + " ") if netbox_note else "") + ("Site (NetBox): %s [%s] · %s." % (s["name"], s.get("slug") or "?", gps))
-    # SNMP-secrets (G-298) og NetBox-plassering (G-286) legges til side i økta (signert cookie) under
-    # en NØKKEL PER OPPDAGELSE. Nøkkelen følger skjemaet i den fanen; discover_save henter kun det som
-    # hører til nøkkelen — så flere faner med «Oppdag» aldri blander hverandres innstillinger. Kun
-    # adresse/versjon sendes til klienten, ikke secrets.
+    # The SNMP secrets (G-298) and the NetBox placement (G-286) are set aside in the session (a signed
+    # cookie) under a key per discovery. The key follows the form in that tab, and discover_save reads only
+    # what belongs to the key, so several tabs with "Discover" never mix their settings. The form carries
+    # only the address and the version; the secrets are in the cookie, not in the page.
     disc_key = secrets.token_urlsafe(16)
     stash = {k: v for k, v in (session.get("_disc") or {}).items()}
     stash[disc_key] = {"creds": {k: creds[k] for k in
