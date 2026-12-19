@@ -11,7 +11,7 @@
 - **`manage.py fold-peaks` waits for a fold that is running:** when another fold held the lock, the
   command skipped its own fold and reported 0 rows. It now waits and then folds.
 
-## 2.6.3 — PostgreSQL 18
+## 2.6.3 — PostgreSQL 18 (2026-12-18)
 
 ### Note — the database is moved at the first start
 
