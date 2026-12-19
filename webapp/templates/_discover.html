@@ -1,4 +1,4 @@
-{# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.2 #}
+{# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4 #}
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {% if error %}
   <p class="err">{{ error }}</p>
@@ -6,8 +6,8 @@
 {% set virtual_count = interfaces | rejectattr('physical') | list | length %}
 <form hx-post="{{ url_for('discover_save') }}" hx-target="#hosts" hx-swap="outerHTML"
       data-clear-on-success="#discover-out">
-  {# G-298: SNMP-secrets ekkoes IKKE lenger i skjulte felt — de ligger i server-økta og hentes
-     av discover_save. Kun ikke-sensitiv adresse/versjon sendes til klienten. #}
+  {# G-298: SNMP secrets are not echoed in hidden fields. They are kept in the session cookie under
+     disc_key and read by discover_save. Only the address and the version go to the page. #}
   <input type="hidden" name="address" value="{{ creds.address }}">
   <input type="hidden" name="disc_key" value="{{ disc_key }}">
   <input type="hidden" name="snmp_version" value="{{ creds.version }}">

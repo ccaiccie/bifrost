@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Bifrost CLI — administrer admin-passord og view-brukere.
 
@@ -84,7 +84,8 @@ def cmd_fold_peaks(args):
     igjen; brukes etter en scope-endring så motparter utenfor 2-døgns-vinduet også fanges."""
     import queries
     db.attach_db_logging()        # persister logglinjene til log_event (/logg)
-    n = queries.fold_peaks(full=getattr(args, "reseed", False))
+    # Wait for a fold that is running, so the count below always describes a fold that ran.
+    n = queries.fold_peaks(full=getattr(args, "reseed", False), wait=True)
     print(f"peak_daily foldet: {n} (scope,dag,interval)-rader berørt")
 
 

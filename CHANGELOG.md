@@ -8,6 +8,8 @@
 - **Re-scanning a host is a POST request:** the re-scan button on the admin page sends a POST with the
   CSRF token, and a GET to `/admin/host/<id>/rescan` is answered with 405. A link on another site can no
   longer make an admin's browser query the device and use up its cooldown.
+- **`manage.py fold-peaks` waits for a fold that is running:** when another fold held the lock, the
+  command skipped its own fold and reported 0 rows. It now waits and then folds.
 
 ## 2.6.3 — PostgreSQL 18
 
