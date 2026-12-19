@@ -2,6 +2,10 @@
 
 ## 2.6.4 — Sessions end on a group change, and re-scan is a POST
 
+- **Moving a user to another group ends the user's sessions:** the user is logged out on all devices and
+  logs in again with the rights and the session lifetime of the new group, as when a user is disabled or
+  gets a new password. Saving the same group again changes nothing.
+
 ## 2.6.3 — PostgreSQL 18
 
 ### Note — the database is moved at the first start

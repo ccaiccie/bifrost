@@ -2290,6 +2290,8 @@ def set_user_group_route(uid):
     if not u or not grp:
         abort(404)
     acl.set_user_group(uid, gid)
+    if u["group_id"] != gid:                 # new rights and a new session lifetime: the user logs in again
+        sessions.destroy_for_user(uid)
     log.info("bruker '%s' flyttet til gruppe '%s'", u["username"], grp["name"])   # audit
     return _users_partial()
 

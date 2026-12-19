@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.1.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """2.0.0 (G-285): SYNTETISK CI-gating-test for GRUPPE-/ACL-modellen (spec §11 A1–A9).
 
@@ -233,6 +233,17 @@ def run():
     # === A8: server-side revokering virker UMIDDELBART ===
     srv.destroy_for_user(u_bruker["id"])
     check("A8: revokert sesjon kastes ut", cb.get("/view").status_code != 200)
+
+    # === a group change ends the user's sessions; saving the same group again does not ===
+    g_opr, g_user = acl.get_group_by_name("operatør")["id"], acl.get_group_by_name("brukere")["id"]
+    cg, _ = user_client(u_opr)
+    try:
+        bg.post(f"/admin/users/{u_opr['id']}/group", data={"group_id": g_opr}, headers=H)
+        check("group change: the same group again keeps the session", cg.get("/view").status_code == 200)
+        bg.post(f"/admin/users/{u_opr['id']}/group", data={"group_id": g_user}, headers=H)
+        check("group change: a new group ends the user's sessions", cg.get("/view").status_code != 200)
+    finally:
+        acl.set_user_group(u_opr["id"], g_opr)           # the user is left in the group it had
 
     print("\n=== 2.0.0 gruppe/ACL-gating (spec §11) ===")
     failed = 0
