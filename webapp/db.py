@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 DB access.
@@ -10,6 +10,7 @@ Config and metrics live in the SAME Postgres/TimescaleDB:
 config() is a thin facade over psycopg whose execute() returns the cursor, so the
 call sites can chain .fetchone()/.fetchall() (see _Cfg below).
 """
+import hashlib
 import os
 import re
 import sys
@@ -19,6 +20,7 @@ import threading
 from contextlib import contextmanager
 import psycopg2
 from psycopg2.pool import ThreadedConnectionPool
+from psycopg2 import sql as pgsql
 from psycopg2.extras import RealDictCursor
 
 log = logging.getLogger("bifrost.db")
@@ -402,12 +404,116 @@ def report_skipped_migrations():
     _BOOT_NOTES.clear()
 
 
+# The schemas the schema setup creates its tables in.
+_SETUP_SCHEMAS = ["public", "composer", "ospf"]
+# How long ensure_pg_config tries to take all its table locks at once, the longest single wait for
+# one table, and the pause before a retry when the blocking table is not known.
+_SETUP_LOCK_BUDGET_S = 60
+_SETUP_LOCK_WAIT_MAX_S = 5
+_SETUP_LOCK_RETRY_S = 0.2
+
+
+def _setup_tables(cur):
+    """Every ordinary table in the setup schemas except TimescaleDB hypertables, as (schema, name)."""
+    cur.execute("SELECT to_regclass('timescaledb_information.hypertables') IS NOT NULL")
+    has_tsdb = bool(cur.fetchone()[0])
+    cur.execute(
+        "SELECT n.nspname, c.relname FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = ANY(%s) AND c.relkind = 'r' "
+        + ("AND NOT EXISTS (SELECT 1 FROM timescaledb_information.hypertables h "
+           "WHERE h.hypertable_schema = n.nspname AND h.hypertable_name = c.relname) "
+           if has_tsdb else "")
+        + "ORDER BY 1, 2", (_SETUP_SCHEMAS,))
+    return [(r[0], r[1]) for r in cur.fetchall()
+            if isinstance(r[0], str) and isinstance(r[1], str) and r[0] and r[1]]
+
+
+def _lock_names(tables):
+    return pgsql.SQL(", ").join(pgsql.Identifier(nsp, rel) for nsp, rel in tables)
+
+
+def _busy_table(cur, tables):
+    """The first of `tables` on which another backend holds a granted lock (every mode conflicts with
+    ACCESS EXCLUSIVE), as (schema, name), or None."""
+    cur.execute(
+        "SELECT n.nspname, c.relname FROM pg_locks l "
+        "JOIN pg_class c ON c.oid = l.relation "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "JOIN unnest(%s::text[], %s::text[]) AS t(nsp, rel) ON t.nsp = n.nspname AND t.rel = c.relname "
+        "WHERE l.locktype = 'relation' AND l.granted AND l.pid IS DISTINCT FROM pg_backend_pid() "
+        "AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+        "ORDER BY 1, 2 LIMIT 1",
+        ([t[0] for t in tables], [t[1] for t in tables]))
+    row = cur.fetchone()
+    return (row[0], row[1]) if row and (row[0], row[1]) in tables else None
+
+
+def _lock_setup_tables(cur):
+    """Take ACCESS EXCLUSIVE on every ordinary table in the setup schemas except TimescaleDB
+    hypertables, so that ensure_pg_config never waits for one table lock while it holds another.
+    When pg_locks shows no other backend on any of them, all are tried at once with NOWAIT. When one
+    is busy, or the NOWAIT fails, the transaction is rolled back (releasing the advisory lock too) and
+    started again with the advisory lock; the setup then waits for the busy table alone, at most
+    _SETUP_LOCK_WAIT_MAX_S, which also makes autovacuum give way, and tries all the others with
+    NOWAIT in the same transaction. When the budget is used up, the function continues without the
+    table locks, holding the advisory lock as before."""
+    deadline = time.monotonic() + _SETUP_LOCK_BUDGET_S
+
+    def restart():
+        """Roll back and start again with the advisory lock. False when the budget is used up."""
+        cur.connection.rollback()
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_CONFIG_SCHEMA,))
+        if time.monotonic() < deadline:
+            return True
+        log.warning("schema setup: could not take all table locks at once within 60 s and continues "
+                    "without them; a write at this moment can fail with a deadlock error and is safe "
+                    "to try again")
+        return False
+
+    while True:
+        tables = _setup_tables(cur)
+        if not tables:
+            return
+        busy = _busy_table(cur, tables)
+        if busy is None:
+            try:
+                cur.execute(pgsql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE NOWAIT").format(
+                    _lock_names(tables)))
+                return
+            except psycopg2.errors.LockNotAvailable:
+                if not restart():
+                    return
+            busy = _busy_table(cur, tables)
+            if busy is None:
+                time.sleep(_SETUP_LOCK_RETRY_S)
+                continue
+        # Wait for the busy table alone, in a transaction that holds no table lock.
+        if not restart():
+            return
+        try:
+            left_ms = int(min(deadline - time.monotonic(), _SETUP_LOCK_WAIT_MAX_S) * 1000)
+            cur.execute("SHOW lock_timeout")
+            previous = cur.fetchone()[0]
+            cur.execute("SELECT set_config('lock_timeout', %s, true)", (f"{max(left_ms, 1)}ms",))
+            cur.execute(pgsql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(_lock_names([busy])))
+            cur.execute("SELECT set_config('lock_timeout', %s, true)", (previous,))
+            others = [t for t in tables if t != busy]
+            if others:
+                cur.execute(pgsql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE NOWAIT").format(
+                    _lock_names(others)))
+            return
+        except psycopg2.errors.LockNotAvailable:
+            if not restart():
+                return
+
 def ensure_pg_config():
     """Opprett config-tabellene + additive 1.0.0-migreringer (idempotent).
     Serialisert med en advisory-lock sa samtidige gunicorn-workere ikke kolliderer
     pa DROP/ADD CONSTRAINT. ALT er additivt -> all eksisterende bifrost-data bevares."""
     with cursor(dict_rows=False) as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_CONFIG_SCHEMA,))
+        _lock_setup_tables(cur)       # all table locks at once, before the first change
         cur.execute(CONFIG_SCHEMA_PG)
         # Interface columns ifalias and speed_mbps, and the allowed roles. Additive:
         # existing rows are kept, and the CHECK only ever widens.
@@ -1200,6 +1306,16 @@ def _agg_exists(cur, view_name):
     return cur.fetchone() is not None
 
 
+def _cagg_1d_other_tz(cur, tz):
+    """True when if_sample_1d exists and is built for a time zone other than `tz`. The rule by which
+    ensure_metrics_aggregates rebuilds the daily aggregate, and setup_state() finds that work."""
+    if not _agg_exists(cur, "if_sample_1d"):
+        return False
+    cur.execute("SELECT pg_get_viewdef('if_sample_1d'::regclass)")
+    vdef = (cur.fetchone()[0] or "")
+    return f"'{tz}'" not in vdef
+
+
 # G-270: metrics-GRUNNskjema (extension + if_sample-hypertabell + indeks) — speiler db/schema.sql.
 _METRICS_SCHEMA_DDL = """
 CREATE EXTENSION IF NOT EXISTS timescaledb;
@@ -1327,12 +1443,9 @@ def ensure_metrics_aggregates():
                 # G-281: if_sample_1d er tz-bevisst. Bygg om hvis tz-innstillingen har endret seg
                 # (tz bakes inn i cagg-definisjonen — kan ikke følge innstillingen per spørring).
                 tz = _configured_tz()
-                if _agg_exists(cur, "if_sample_1d"):
-                    cur.execute("SELECT pg_get_viewdef('if_sample_1d'::regclass)")
-                    vdef = (cur.fetchone()[0] or "")
-                    if f"'{tz}'" not in vdef:
-                        log.info("if_sample_1d bygges om for tidssone %s (var en annen)", tz)
-                        cur.execute("DROP MATERIALIZED VIEW IF EXISTS if_sample_1d CASCADE")
+                if _cagg_1d_other_tz(cur, tz):
+                    log.info("if_sample_1d bygges om for tidssone %s (var en annen)", tz)
+                    cur.execute("DROP MATERIALIZED VIEW IF EXISTS if_sample_1d CASCADE")
                 if not _agg_exists(cur, "if_sample_1d"):
                     cur.execute(_cagg_1d_ddl(tz)); new_1d = True
                 for stmt in _METRICS_POLICIES:
@@ -1492,11 +1605,286 @@ def _acquire_boot_gate(conn, timeout=_BOOT_GATE_WAIT_S):
             waited += 1
 
 
+# The schema setup in bring_up() runs only when something its outcome depends on has changed.
+# setup_state() fingerprints those things; the fingerprint of the last completed setup is kept in
+# app_setting under _SETUP_STATE_KEY.
+_SETUP_STATE_KEY = "setup_state"
+# The legacy map backgrounds that ensure_pg_config replaces with the current default.
+_SETUP_LEGACY_BACKGROUNDS = ["#0d132d", "#ffffff"]
+# The app_setting flags that make one-time steps in ensure_pg_config run only once.
+_SETUP_ONCE_FLAGS = ["classmap_seeded", "host_community_default", "logical_grant_per_map"]
+# The system groups ensure_pg_config creates.
+_SETUP_SYSTEM_GROUPS = ("brukere", "operatør", "admin")
+# The aggregates and the slack ensure_metrics_aggregates uses to decide that one lacks history.
+_SETUP_HISTORY_SLACK = (("if_sample_1h", "2 hours"), ("if_sample_1d", "2 days"))
+# The catalog reads behind setup_state(), in order. Each is one plain SELECT; none of them reads
+# chunks, row counts, statistics, job run times or the _timescaledb_* schemas, so the result stays
+# the same while Bifrost runs normally.
+_SETUP_STATE_QUERIES = (
+    ("columns", """
+        SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
+               a.attnotnull, pg_get_expr(d.adbin, d.adrelid)
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+        WHERE n.nspname = ANY(%(schemas)s) AND c.relkind IN ('r', 'p')
+        ORDER BY 1, 2, 3"""),
+    ("indexes", """
+        SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes
+        WHERE schemaname = ANY(%(schemas)s)
+        ORDER BY 1, 2, 3"""),
+    ("constraints", """
+        SELECT n.nspname, c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid)
+        FROM pg_constraint c
+        JOIN pg_namespace n ON n.oid = c.connamespace
+        WHERE n.nspname = ANY(%(schemas)s)
+        ORDER BY 1, 2, 3"""),
+    ("hypertables", """
+        SELECT hypertable_schema, hypertable_name, compression_enabled
+        FROM timescaledb_information.hypertables
+        WHERE hypertable_schema = ANY(%(schemas)s)
+        ORDER BY 1, 2"""),
+    ("continuous_aggregates", """
+        SELECT view_schema, view_name, materialized_only, view_definition
+        FROM timescaledb_information.continuous_aggregates
+        WHERE view_schema = ANY(%(schemas)s)
+        ORDER BY 1, 2"""),
+    ("jobs", """
+        SELECT hypertable_schema, hypertable_name, proc_schema, proc_name,
+               schedule_interval::text, scheduled, config::text
+        FROM timescaledb_information.jobs
+        WHERE hypertable_schema = ANY(%(schemas)s)
+        ORDER BY 1, 2, 3, 4, 7"""),
+    ("compression_settings", """
+        SELECT s.hypertable::text, s.segmentby, s.orderby
+        FROM timescaledb_information.hypertable_compression_settings s
+        JOIN pg_class c ON c.oid = s.hypertable
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY(%(schemas)s)
+        ORDER BY 1"""),
+    ("timescaledb_versions", """
+        SELECT (SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'),
+               (SELECT default_version FROM pg_available_extensions WHERE name = 'timescaledb')"""),
+)
+
+
+def _setup_state_conn():
+    """Autocommit connection for reading and storing the setup state. Every statement holds its
+    locks only while it runs, and a lock it cannot get within half a second makes the statement
+    fail, so the read never queues behind DDL from a setup running in another process."""
+    conn = psycopg2.connect(_DSN, connect_timeout=_CONNECT_TIMEOUT, options="-c lock_timeout=500",
+                            **_NET_KW)
+    conn.autocommit = True
+    return conn
+
+
+def _code_digest():
+    """SHA-256 over the name and bytes of every *.py file directly in the web application
+    directory, sorted by file name."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha256()
+    for name in sorted(os.listdir(here)):
+        path = os.path.join(here, name)
+        if not (name.endswith(".py") and os.path.isfile(path)):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        h.update(name.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0")
+        h.update(data)
+    return h.hexdigest()
+
+
+def _first_line(e):
+    return (str(e).strip().splitlines() or [""])[0]
+
+
+def _read_setup_state(cur):
+    """Read the setup state. Returns (state, pending, tz): the hex SHA-256 over the code, the schema
+    in the database, the TimescaleDB versions, the aggregates' time zone and the one-time flags; or
+    state None and `pending` naming the work a probe found for the setup. `tz` is the time zone the
+    state was read with. Raises when any part cannot be read."""
+    h = hashlib.sha256()
+
+    def part(label, rows):
+        h.update(f"{label}\n{rows!r}\n".encode("utf-8"))
+
+    part("code", _code_digest())
+    versions = None
+    for label, sql in _SETUP_STATE_QUERIES:
+        cur.execute(sql, {"schemas": _SETUP_SCHEMAS})
+        rows = [tuple(r) for r in cur.fetchall()]
+        part(label, rows)
+        if label == "timescaledb_versions":
+            versions = rows[0] if rows else (None, None)
+    tz = _configured_tz()
+    part("timezone", tz)
+    cur.execute("SELECT key, value FROM app_setting WHERE key = ANY(%s) ORDER BY key",
+                (_SETUP_ONCE_FLAGS,))
+    part("one_time_flags", [tuple(r) for r in cur.fetchall()])
+
+    # Work the setup would do at this start; a state is only valid where there is none.
+    if versions[0] != versions[1]:
+        return None, f"TimescaleDB {versions[0]} is installed and the image has {versions[1]}", tz
+    cur.execute("SELECT name FROM app_group WHERE name = ANY(%s)",
+                (list(_SETUP_SYSTEM_GROUPS),))
+    present = {r[0] for r in cur.fetchall()}
+    missing = [g for g in _SETUP_SYSTEM_GROUPS if g not in present]
+    if missing:
+        return None, f"system groups missing: {', '.join(missing)}", tz
+    cur.execute("SELECT count(*) FROM app_user WHERE group_id IS NULL")
+    if cur.fetchone()[0]:
+        return None, "users without a group", tz
+    cur.execute("SELECT count(*) FROM composer.map WHERE background = ANY(%s)",
+                (_SETUP_LEGACY_BACKGROUNDS,))
+    if cur.fetchone()[0]:
+        return None, "maps with a legacy background colour", tz
+    cur.execute("SELECT count(*) FROM user_grant WHERE kind = 'role' AND value = 'trafikkart'")
+    if cur.fetchone()[0]:
+        return None, "user grants to rename", tz
+    for view, slack in _SETUP_HISTORY_SLACK:
+        if _agg_missing_history(cur, view, slack):
+            return None, f"{view} lacks history that the raw data has", tz
+    if _cagg_1d_other_tz(cur, tz):
+        return None, "the daily aggregate is built for another time zone", tz
+
+    digest = h.hexdigest()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"setup state is not a SHA-256 hex digest: {digest!r}")
+    return digest, None, tz
+
+
+def setup_state():
+    """The current setup state (hex SHA-256), or None when a probe finds work for the setup or any
+    part of it cannot be read. Reads only: plain SELECTs on an autocommit connection, no lock
+    stronger than ACCESS SHARE."""
+    try:
+        conn = _setup_state_conn()
+    except psycopg2.Error as e:
+        log.warning("schema setup state could not be read: no database connection (%s)", e)
+        return None
+    try:
+        with conn.cursor() as cur:
+            state, _pending, _tz = _read_setup_state(cur)
+            return state
+    except Exception as e:        # noqa: BLE001 - an unreadable state means the setup runs; logged
+        log.warning("schema setup state could not be read: %s", _first_line(e))
+        return None
+    finally:
+        conn.close()
+
+
+def _stored_setup_state(cur):
+    """(value, None) for the state stored when the setup last completed, or (None, reason) when there
+    is none, it cannot be read, or it is not a SHA-256 hex digest."""
+    try:
+        cur.execute("SELECT value FROM app_setting WHERE key = %s", (_SETUP_STATE_KEY,))
+        row = cur.fetchone()
+    except psycopg2.Error as e:   # a missing table or any error counts as no stored state
+        return None, f"the stored state could not be read ({_first_line(e)})"
+    value = row[0] if row else None
+    if value is None:
+        return None, "no state is stored from a completed setup"
+    if not (isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)):
+        return None, "the stored state is not a SHA-256 hex digest"
+    return value, None
+
+
+def _setup_state_unchanged(report):
+    """True when the current setup state can be read and equals the stored one. With `report`, the
+    reason the setup runs is logged at the levels below; without it only at debug, so that the
+    check before the boot gate and the one after it do not log the same reason twice."""
+    def runs(level, msg, *args):
+        log.log(level if report else logging.DEBUG, msg, *args)
+        return False
+
+    try:
+        conn = _setup_state_conn()
+    except psycopg2.Error as e:
+        return runs(logging.WARNING, "schema setup runs: its state could not be read: %s",
+                    f"no database connection ({_first_line(e)})")
+    try:
+        with conn.cursor() as cur:
+            stored, why = _stored_setup_state(cur)
+            if stored is None:
+                return runs(logging.INFO, "schema setup runs: %s", why)
+            state, pending, _tz = _read_setup_state(cur)
+    except Exception as e:        # noqa: BLE001 - an unreadable state means the setup runs; logged
+        return runs(logging.WARNING, "schema setup runs: its state could not be read: %s", _first_line(e))
+    finally:
+        conn.close()
+    if pending:
+        return runs(logging.INFO, "schema setup runs: %s", pending)
+    if state != stored:
+        return runs(logging.INFO,
+                    "schema setup runs: the code or the database has changed since it last completed")
+    return True
+
+
+class _SetupWatch(logging.Handler):
+    """Watches the setup steps for work left to a later start: a skipped migration step
+    (_SKIPPED_MIGRATIONS), a boot note at WARNING or above (_BOOT_NOTES), or a warning the steps
+    log in this thread without recording it (duplicate hosts that keep host_name_addr_uq from
+    being created, a metrics policy that failed, a TimescaleDB upgrade that failed or gave up)."""
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self._thread = threading.get_ident()
+        self._skipped = len(_SKIPPED_MIGRATIONS)
+        self._notes = len(_BOOT_NOTES)
+        self.warnings = 0
+
+    def emit(self, record):
+        if record.thread == self._thread:
+            self.warnings += 1
+
+    def left_work(self):
+        return (self.warnings > 0 or len(_SKIPPED_MIGRATIONS) > self._skipped
+                or any(level >= logging.WARNING for level, _ in _BOOT_NOTES[self._notes:]))
+
+
+def _record_setup_state(completed, tz_before):
+    """Store the current setup state when the setup completed with no work left, no probe finds work,
+    and the time zone is the one read before the steps ran; otherwise delete the stored state.
+    Never raises; a state that is not stored only means the setup runs again."""
+    try:
+        conn = _setup_state_conn()
+    except psycopg2.Error as e:
+        log.warning("schema setup state not stored: no database connection (%s)", e)
+        return
+    try:
+        with conn.cursor() as cur:
+            state = None
+            if completed:
+                state, pending, tz = _read_setup_state(cur)
+                if pending:
+                    log.info("schema setup state not stored: %s", pending)
+                elif tz != tz_before:
+                    log.info("schema setup state not stored: the time zone changed from %s to %s "
+                             "while the setup ran", tz_before, tz)
+                    state = None
+            if state:
+                cur.execute("INSERT INTO app_setting (key, value) VALUES (%s, %s) "
+                            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                            (_SETUP_STATE_KEY, state))
+            else:
+                cur.execute("DELETE FROM app_setting WHERE key = %s", (_SETUP_STATE_KEY,))
+    except Exception as e:        # noqa: BLE001 - must not fail the start; the setup runs again; logged
+        log.warning("schema setup state not stored: %s", _first_line(e))
+    finally:
+        conn.close()
+
+
 def bring_up(gate_wait=_BOOT_GATE_WAIT_S):
     """G-262: kjør ALL on-boot DB-migrering bak boot-porten (serialisert mot alle andre prosesser/
     workere). Idempotent (gjentatte kall = raske no-ops). Ikke-fatal: feiler en del, logges, boot
     fortsetter. Holder porten gjennom HELE sekvensen, så ingen tung spørring kjører samtidig med
-    migrerings-DDL. Får vi ikke porten innen timeout antar vi at en annen prosess migrerer og avstår."""
+    migrerings-DDL. Får vi ikke porten innen timeout antar vi at en annen prosess migrerer og avstår.
+    The setup is skipped, before and once more after taking the gate, when setup_state() equals the
+    state stored when it last completed."""
+    if _setup_state_unchanged(report=False):
+        log.debug("schema setup skipped: nothing has changed since it last completed")
+        return True
     try:
         gate = psycopg2.connect(_DSN, connect_timeout=_CONNECT_TIMEOUT, **_NET_KW)
         gate.autocommit = True
@@ -1510,12 +1898,25 @@ def bring_up(gate_wait=_BOOT_GATE_WAIT_S):
                             gate_wait)
             return False
         try:
-            ensure_timescaledb_uptodate()   # G-259: SQL-extension i takt med bibliotek (først, før TSDB ellers brukes)
-            ensure_pg_config()              # config-skjema + additive migreringer
-            ok_schema = ensure_metrics_schema()      # G-270: if_sample-hypertabell — FØR aggregatene
-            ok_aggs = ensure_metrics_aggregates()     # G-26: aggregater + retention + kompresjon
+            # Another process may have completed the setup while this one waited for the gate.
+            if _setup_state_unchanged(report=True):
+                log.debug("schema setup skipped: nothing has changed since it last completed")
+                return True
+            tz_before = _configured_tz()
+            completed = False
+            watch = _SetupWatch()
+            log.addHandler(watch)
+            try:
+                ensure_timescaledb_uptodate()   # G-259: SQL-extension i takt med bibliotek (først, før TSDB ellers brukes)
+                ensure_pg_config()              # config-skjema + additive migreringer
+                ok_schema = ensure_metrics_schema()      # G-270: if_sample-hypertabell — FØR aggregatene
+                ok_aggs = ensure_metrics_aggregates()     # G-26: aggregater + retention + kompresjon
+                completed = bool(ok_schema and ok_aggs)
+            finally:
+                log.removeHandler(watch)
+                _record_setup_state(completed and not watch.left_work(), tz_before)
             # Ferdig først når også metrics-delene lyktes — ellers prøves de igjen (ensure_schema_ready).
-            return bool(ok_schema and ok_aggs)
+            return completed
         finally:
             try:
                 with gate.cursor() as cur:

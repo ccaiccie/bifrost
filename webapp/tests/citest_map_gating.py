@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.0.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """G-269: SYNTETISK CI-gating-test for kart-mutasjonsruter (fysisk + logisk).
 
@@ -132,7 +132,7 @@ def run():
     # vinduet der taper-workerens idempotente DDL-runde kan deadlocke med oppsettet vårt.
     db.await_boot_gate()
     _retry_deadlock(ensure_seed)
-    cl = admin_client()
+    cl = _retry_deadlock(admin_client)
     anon = anon_client()
 
     # router-id-er + et publisert custom logisk kart

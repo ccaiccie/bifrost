@@ -10,6 +10,14 @@
   longer make an admin's browser query the device and use up its cooldown.
 - **`manage.py fold-peaks` waits for a fold that is running:** when another fold held the lock, the
   command skipped its own fold and reported 0 rows. It now waits and then folds.
+- **The schema setup runs only when something has changed:** every process that started, each web
+  worker and every `manage.py` command, ran the whole schema setup again, and its table locks could
+  collide with a login or another write at that moment, which then failed with a deadlock error.
+  Bifrost now compares the code and the database with what they were when the setup last completed,
+  and skips the setup when nothing has changed. Anything that differs or cannot be read runs the setup
+  as before. When the setup does run, the step that changes the configuration tables takes all its
+  table locks at once before it changes anything, so a write at that moment waits for the setup
+  instead of failing.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

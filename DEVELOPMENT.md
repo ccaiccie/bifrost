@@ -106,6 +106,11 @@ logged — `log.exception` when it is unexpected, a warning for an expected fall
 - Migrations are additive and idempotent (`IF NOT EXISTS`, upsert) and must survive running again.
 - Continuous aggregates and policies are created on an autocommit connection (`db.autocommit_conn()`), not in a
   transaction.
+- The schema setup (`db.bring_up`) is skipped when `db.setup_state()` equals the stored `setup_state`. A setup
+  step whose outcome depends on something other than the code and the schema, such as a setting or existing
+  rows, adds that to `setup_state()`. Guard: `citest_setup_state`, for the skip, the run on a change and the
+  locks. `ensure_pg_config` locks every ordinary table in its schemas except TimescaleDB hypertables, all at
+  once, before its first change, so it never waits for one table while holding another.
 
 ## Map sources
 

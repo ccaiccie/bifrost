@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # Bifrost CI — Tier C (integrasjon): bygger imagene + booter stacken (MOCK/DEMO) + treffer /healthz.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Fanger boot-/spørrings-/migrerings-regresjoner som A+B (syntaks+enhetstester) ikke kan. Kjører på
@@ -219,6 +219,15 @@ jobs:
             exit 1
           fi
           echo "✅ CSP-side-test OK."
+
+          # --- The schema setup is skipped when nothing has changed, and runs when something has. ---
+          echo "== setup state test =="
+          if ! docker compose -p "${PROJ}" exec -T webapp python tests/citest_setup_state.py; then
+            echo "❌ setup state test failed — last webapp log:"
+            docker compose -p "${PROJ}" logs webapp 2>&1 | tail -40
+            exit 1
+          fi
+          echo "✅ setup state test OK."
 
           # --- Eksterne kartkilder: ÉN flis per kilde (bevisst minimal last). Fanger kilde nede
           #     eller endret URL/API. Rød her = ekstern kilde, ikke nødvendigvis vår kode. ---

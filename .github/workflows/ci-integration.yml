@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Integration CI for Bifrost on GitHub: builds the images, boots the stack in demo mode, waits for /healthz,
 # runs every integration test inside the web app container and then checks the external map sources. The
@@ -64,7 +64,8 @@ jobs:
         run: |
           for t in citest_map_gating citest_acl_gating citest_passkey citest_account_ownership \
                    citest_map_merge citest_jobqueue citest_rates citest_infoscreen citest_ospf_cleanup \
-                   citest_map_input citest_input_guards citest_map_background citest_csp_pages; do
+                   citest_map_input citest_input_guards citest_map_background citest_csp_pages \
+                   citest_setup_state; do
             echo "== $t =="
             if ! docker compose -p "$PROJ" exec -T webapp python "tests/$t.py"; then
               echo "$t failed. Last web app log:"
