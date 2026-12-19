@@ -289,6 +289,32 @@ def run():
         cl.post("/admin/force-change", data={"new": admin_pw, "new2": admin_pw}, headers=H)
         check("password, forced change: one that follows the rule → stored, and the admin page opens",
               not auth.admin_must_change() and auth.check_admin_pw(admin_pw) and cl.get("/admin").status_code == 200)
+
+        # a password set from the command line is logged, the password itself never; setting the shared
+        # admin password ends every break-glass session, so the admin client is not used after this
+        import argparse
+        import manage
+        cli_pw = "citest-cli-pass-17"
+        with db.cursor() as c:
+            c.execute("SELECT coalesce(max(id), 0) AS n FROM log_event")
+            last = c.fetchone()["n"]
+        prompt = manage._prompt_pw
+        manage._prompt_pw = lambda label, admin=False: cli_pw
+        try:
+            manage.cmd_reset_user(argparse.Namespace(username="citest-pw-user"))
+            manage.cmd_set_admin(argparse.Namespace())
+        finally:
+            manage._prompt_pw = prompt
+        with db.cursor() as c:
+            c.execute("SELECT message FROM log_event WHERE logger='bifrost.manage' AND id > %s", (last,))
+            lines = {r["message"] for r in c.fetchall()}
+            c.execute("SELECT count(*) AS n FROM log_event WHERE strpos(message, %s) > 0", (cli_pw,))
+            leaked = c.fetchone()["n"]
+        check("password, command line: a user's reset is logged",
+              f"user password reset from the command line: id={uid} 'citest-pw-user'" in lines, lines)
+        check("password, command line: the shared admin password is logged",
+              "admin password set from the command line (all break-glass sessions revoked)" in lines, lines)
+        check("password, command line: the password is in no log line", leaked == 0, leaked)
     finally:
         for key, value in saved.items():                 # the shared admin password as it was
             if value is not None:

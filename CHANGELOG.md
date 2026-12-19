@@ -18,6 +18,9 @@
   as before. When the setup does run, the step that changes the configuration tables takes all its
   table locks at once before it changes anything, so a write at that moment waits for the setup
   instead of failing.
+- **Password changes from the command line are logged:** `manage.py set-admin-password` and
+  `manage.py reset-user-password` write a line to the log, shown on the log page, as the same changes
+  from the web interface do. The password itself is never logged.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

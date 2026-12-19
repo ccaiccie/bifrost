@@ -22,6 +22,8 @@ import acl
 import auth
 import sessions
 
+log = logging.getLogger("bifrost.manage")
+
 
 def _prompt_pw(label, admin=False):
     print(auth.password_rule(), file=sys.stderr)
@@ -40,12 +42,15 @@ def _prompt_pw(label, admin=False):
 def cmd_set_admin(args):
     # G-298: alltid skjult getpass-prompt — passord tas ALDRI som posisjonelt CLI-arg
     # (ville lekket via `ps`/shell-historikk).
+    db.attach_db_logging()        # the log line below is stored in log_event and shown on the log page
     auth.set_admin_pw(_prompt_pw("Nytt admin-passord", admin=True))
     sessions.destroy_break_glass()        # nytt passord → alle eksisterende admin-økter ugyldige
+    log.info("admin password set from the command line (all break-glass sessions revoked)")
     print("Admin-passord satt. Alle admin-økter er logget ut.")
 
 
 def cmd_reset_user(args):
+    db.attach_db_logging()        # the log line below is stored in log_event and shown on the log page
     u = auth.get_user_by_name(args.username)
     if not u:
         sys.exit(f"Fant ingen bruker «{args.username}».")
@@ -53,6 +58,7 @@ def cmd_reset_user(args):
     admin = bool(grp and grp["baseline"] == "full")      # a member of the admin group: the longer minimum
     auth.set_user_pw(u["id"], _prompt_pw(f"Nytt passord for {args.username}", admin=admin))
     sessions.destroy_for_user(u["id"])    # nytt passord → alle brukerens økter ugyldige
+    log.info("user password reset from the command line: id=%s '%s'", u["id"], u["username"])
     print(f"Passord for «{args.username}» er oppdatert. Alle økter er logget ut.")
 
 
