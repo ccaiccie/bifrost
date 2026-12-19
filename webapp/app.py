@@ -2912,7 +2912,7 @@ def confirm_delete_host(host_id):
     return render_template("_host_confirm.html", h=h)
 
 
-@app.route("/admin/host/<int:host_id>/rescan")
+@app.route("/admin/host/<int:host_id>/rescan", methods=["POST"])
 def rescan_host(host_id):
     with config() as cx:
         h = cx.execute("SELECT * FROM host WHERE id = %s", (host_id,)).fetchone()

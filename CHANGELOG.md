@@ -5,6 +5,9 @@
 - **Moving a user to another group ends the user's sessions:** the user is logged out on all devices and
   logs in again with the rights and the session lifetime of the new group, as when a user is disabled or
   gets a new password. Saving the same group again changes nothing.
+- **Re-scanning a host is a POST request:** the re-scan button on the admin page sends a POST with the
+  CSRF token, and a GET to `/admin/host/<id>/rescan` is answered with 405. A link on another site can no
+  longer make an admin's browser query the device and use up its cooldown.
 
 ## 2.6.3 — PostgreSQL 18
 

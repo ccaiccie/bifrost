@@ -1,9 +1,11 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Integration test for the guards that must stop bad input (needs the database).
 
 We test that what should work works, and that what is wrong is stopped:
   - a POST without a CSRF token, or with a wrong one, is refused (403) and changes nothing,
+  - re-scanning a host is a POST with the token: a GET is refused (405), and inside the cooldown the
+    device is not queried,
   - the login `next` target only allows paths inside the app (no open redirect),
   - hostile text in a host or map name is shown escaped, never as markup,
   - a graph period given as dates (d_from/d_to) is answered with data when it can be used, and
@@ -77,6 +79,35 @@ def run():
     check("CSRF: the right token is accepted", r.status_code == 200 and setting("our_name") == "CITEST name",
           r.status_code)
     cl.post("/admin/settings/save", data=dict(form, value=before or ""), headers={"X-CSRFToken": "t"})
+
+    # --- re-scan queries the device: only a POST with the token, and not inside the cooldown ---
+    with db.config() as cx:
+        cx.execute("DELETE FROM host WHERE name='citest-rescan'")
+        rid = cx.execute("INSERT INTO host (name, address, snmp_community) "
+                         "VALUES ('citest-rescan','192.0.2.98','public') RETURNING id").fetchone()["id"]
+        cx.commit()
+
+    def asked():                                         # when the device was last queried
+        with db.config() as cx:
+            return cx.execute("SELECT last_snmp_at FROM host WHERE id=%s", (rid,)).fetchone()["last_snmp_at"]
+
+    try:
+        r = cl.get(f"/admin/host/{rid}/rescan")
+        check("re-scan: GET → 405", r.status_code == 405, r.status_code)
+        r = cl.post(f"/admin/host/{rid}/rescan")
+        check("re-scan: POST without a token → 403", r.status_code == 403, r.status_code)
+        check("re-scan: the refused requests did not query the device", asked() is None, asked())
+        with db.config() as cx:
+            cx.execute("UPDATE host SET last_snmp_at = now() WHERE id=%s", (rid,))
+            cx.commit()
+        stamp = asked()
+        r = cl.post(f"/admin/host/{rid}/rescan", headers={"X-CSRFToken": "t"})
+        check("re-scan: POST with the token → 200, and inside the cooldown the device is not queried",
+              r.status_code == 200 and asked() == stamp, r.status_code)
+    finally:
+        with db.config() as cx:
+            cx.execute("DELETE FROM host WHERE id=%s", (rid,))
+            cx.commit()
 
     # --- login `next`: only paths inside the app ---
     for target in ("//evil.example", "/\\evil.example", "https://evil.example/", "http:/evil.example",
