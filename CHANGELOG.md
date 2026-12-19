@@ -1,5 +1,7 @@
 # Changelog
 
+## 2.6.4 — Sessions end on a group change, and re-scan is a POST
+
 ## 2.6.3 — PostgreSQL 18
 
 ### Note — the database is moved at the first start
