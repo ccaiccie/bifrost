@@ -1161,22 +1161,25 @@ def _win():
     (whole dates, YYYY-MM-DD; d_to is inclusive and defaults to d_from) give the window with day
     boundaries in the installation's time zone. A date or period that cannot be used — an end date
     without a start date included — ends the request with a 400 and a JSON body, so every caller
-    gets the same answer without handling it.
+    gets the same answer without handling it. So does a window of either form that is longer than
+    queries.MAX_PERIOD_SECONDS.
     Access is not checked here: each endpoint does its own scope check before it reads the window."""
-    zoom = _zoom_win()
-    if zoom:
-        return zoom
-    d_from, d_to = request.args.get("d_from"), request.args.get("d_to")
-    if not d_from:
-        if d_to:
+    window = _zoom_win()
+    if not window:
+        d_from, d_to = request.args.get("d_from"), request.args.get("d_to")
+        if not d_from:
+            if d_to:
+                abort(make_response(jsonify(error="bad_date", msg=i18n.t("msg.app.bad_date")), 400))
+            return None
+        try:
+            window = queries.date_window(d_from, d_to, app_tz().key, time.time())
+        except queries.BadDate:
             abort(make_response(jsonify(error="bad_date", msg=i18n.t("msg.app.bad_date")), 400))
-        return None
-    try:
-        return queries.date_window(d_from, d_to, app_tz().key, time.time())
-    except queries.BadDate:
-        abort(make_response(jsonify(error="bad_date", msg=i18n.t("msg.app.bad_date")), 400))
-    except queries.BadPeriod:
-        abort(make_response(jsonify(error="bad_period", msg=i18n.t("msg.app.bad_period")), 400))
+        except queries.BadPeriod:
+            abort(make_response(jsonify(error="bad_period", msg=i18n.t("msg.app.bad_period")), 400))
+    if queries.period_too_long(*window):
+        abort(make_response(jsonify(error="bad_period", msg=i18n.t("msg.app.period_too_long")), 400))
+    return window
 
 
 @app.route("/api/main")

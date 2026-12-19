@@ -1177,6 +1177,7 @@
   "msg.app.missing_name": "missing name",
   "msg.app.bad_date": "Invalid date (expected YYYY-MM-DD).",
   "msg.app.bad_period": "The period is not valid: the end date cannot be before the start date, and the start date cannot be in the future.",
+  "msg.app.period_too_long": "The period is too long: a graph can show at most 10 years.",
   "msg.app.fields_differ": "The two fields must match.",
   "msg.app.too_many_attempts": "Too many attempts. Wait a few minutes.",
   "msg.app.too_many_attempts_short": "Too many attempts — wait a little.",

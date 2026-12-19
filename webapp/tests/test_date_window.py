@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for queries.date_window: two whole dates become a time window whose day boundaries
 are local midnight in the installation's time zone. Needs no database.
@@ -164,6 +164,18 @@ class OtherTimeZones(unittest.TestCase):
             queries.date_window("2026-06-10", None, "America/New_York", now)
         self.assertEqual(queries.date_window("2026-06-09", "2026-06-10", "America/New_York", now),
                          (utc(2026, 6, 9, 4), now))
+
+
+class PeriodTooLong(unittest.TestCase):
+    def test_ten_years_is_accepted(self):
+        # Ten years with three leap days.
+        self.assertFalse(queries.period_too_long(utc(2016, 1, 1), utc(2026, 1, 1)))
+        # Ten years from summer time to winter time in Oslo: an hour longer than the whole days.
+        self.assertFalse(queries.period_too_long(
+            *queries.date_window("2016-03-28", "2026-03-27", OSLO, NOW)))
+
+    def test_eleven_years_is_refused(self):
+        self.assertTrue(queries.period_too_long(utc(2015, 1, 1), utc(2026, 1, 1)))
 
 
 if __name__ == "__main__":

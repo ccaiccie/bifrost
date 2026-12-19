@@ -172,11 +172,15 @@ def run():
         refused("a zoom window that cannot be used falls back to the dates",
                 f"from=abc&to=def&d_from={ahead}", "bad_period")
         refused("an end date without a start date", f"d_to={last}", "bad_date")
+        refused("a zoom window of eleven years", f"from={now - 11 * 365 * 86400:.0f}&to={now:.0f}",
+                "bad_period")
+        refused("a period of eleven years", "d_from=2009-01-01&d_to=2019-12-31", "bad_period")
         answered("a period of whole days", f"d_from={first}&d_to={last}",
                  now - 5 * 86400, now)
         answered("a single day without an end date", f"d_from={last}")
         answered("a single day with an empty end date", f"d_from={last}&d_to=")
         answered("a period that ends after today", f"d_from={first}&d_to={ahead}")
+        answered("a period of exactly ten years", "d_from=2010-01-01&d_to=2019-12-31")
         answered("no period at all", "range=36h")
         answered("a zoom window wins over the dates", f"{zoom}&d_from={ahead}&d_to={first}",
                  now - 7200 - 3600, now)

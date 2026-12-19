@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Rate queries.
@@ -88,6 +88,17 @@ def date_window(d_from, d_to, tz_name, now):
     frm = midnight(first)
     to = min(midnight(last + _dt.timedelta(days=1)), float(now))
     return (frm, max(to, frm + 60))
+
+
+# The longest free period a graph can show: ten years. Ten years hold at most 3653 days with their
+# leap days; one day more keeps a period of exactly ten years inside the limit also when a
+# daylight-saving change makes it an hour longer.
+MAX_PERIOD_SECONDS = 3654 * 86400
+
+
+def period_too_long(frm, to):
+    """True when the window frm..to (epoch seconds) is longer than MAX_PERIOD_SECONDS."""
+    return to - frm > MAX_PERIOD_SECONDS
 
 # G-141/R-007: kilde per spenn — 36t = rå rate-at-query-time, 7d/30d = 1h-aggregatet, 12–48 mnd =
 # tidssone-bevisst 1d-aggregat (G-281). Rå data har 90 d retention; en counter-reset i en bøtte gir

@@ -1177,6 +1177,7 @@
   "msg.app.missing_name": "mangler name",
   "msg.app.bad_date": "Ugyldig dato (forventer YYYY-MM-DD).",
   "msg.app.bad_period": "Perioden er ikke gyldig: sluttdatoen kan ikke være før startdatoen, og startdatoen kan ikke være i fremtiden.",
+  "msg.app.period_too_long": "Perioden er for lang: en graf kan vise høyst 10 år.",
   "msg.app.fields_differ": "De to feltene må være like.",
   "msg.app.too_many_attempts": "For mange forsøk. Vent noen minutter.",
   "msg.app.too_many_attempts_short": "For mange forsøk — vent litt.",

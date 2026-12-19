@@ -21,6 +21,9 @@
 - **Password changes from the command line are logged:** `manage.py set-admin-password` and
   `manage.py reset-user-password` write a line to the log, shown on the log page, as the same changes
   from the web interface do. The password itself is never logged.
+- **A graph period can be at most ten years:** a zoom window or a date period longer than that is
+  refused with a message. Until now any period was accepted, back to year 1. The fixed periods are
+  unchanged.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 
