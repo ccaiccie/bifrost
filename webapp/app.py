@@ -1364,6 +1364,9 @@ def _fmtbps(v):
 def topper():
     """G-156: all-time-high (trafikk-topper) — scopet per bruker (samme grants som grafene).
     Uke/måned/år live; all-time fra peak_daily. Lenket fra Internett/Backbone (retnings-rammen)."""
+    # Access is decided per row, not for the page: every logged-in user can open it, and a row is
+    # shown only to a group that may see that series. The total for all internet customers is part
+    # of "overview".
     is_admin, roles, cust_ia, cust_bb = _scope()
     direction = request.args.get("dir", "total")
     if direction not in ("total", "in", "out"):

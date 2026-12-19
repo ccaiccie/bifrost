@@ -145,8 +145,10 @@ days (default 28) without activity. Archive a map to keep it without showing it.
 - **Raw 5-minute samples are kept for 90 days.** Longer ranges use hourly and daily averages
   (TimescaleDB continuous aggregates), which are kept with no time limit.
 - **Peaks** are stored separately and outlive the raw data: the highest 5-minute and 1-hour value per
-  series, for in, out and in+out, shown for today, week, month, year and all-time. What you see follows
-  your **group's** access. They are updated daily around 12:00, or at once with `manage.py fold-peaks`.
+  series, for in, out and in+out, shown for today, week, month, year and all-time. Every logged-in user
+  can open the page. Each row is shown only if your **group** has access to that series, and the total
+  for all internet customers belongs to the overview. They are updated daily around 12:00, or at once
+  with `manage.py fold-peaks`.
 
 **The rate cap.** A counter glitch, or a speed change on an aggregated interface, can give one
 impossible reading: a fake spike of several Tbit/s. Bifrost shows it as a gap and keeps it out of Peaks;
