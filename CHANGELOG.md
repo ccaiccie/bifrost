@@ -40,6 +40,13 @@
 - **Archiving a logical map requires admin on every path:** the archive and restore requests for
   physical maps also worked on a logical map, so a user with write access to a logical map could archive
   and restore it without being admin. They now act on physical maps only.
+- **A restarted device is re-scanned even when the first attempt is skipped:** the re-scan that follows
+  a device restart was dropped when the device had just been queried by something else, and the
+  device kept its old interface numbers until the daily re-scan. The poller now queues the re-scan
+  again every poll cycle until it has run, and writes a warning to the log when it does.
+- **A re-scan that re-scanned nothing is shown as failed:** a re-scan job where every device failed or
+  was skipped was shown as done. It now ends as failed, with the number of devices that failed and
+  that were skipped, and the closing log line of every job gives the same numbers.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

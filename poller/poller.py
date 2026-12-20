@@ -247,7 +247,7 @@ OID_SYSUPTIME = "1.3.6.1.2.1.1.3.0"
 _UPTIME_OIDS = (OID_ENGINE_BOOTS, OID_ENGINE_TIME, OID_SYSUPTIME)
 _TICKS_MAX = 2 ** 32
 _last_uptime = {}     # host_id -> {"boots": int|None, "etime": int|None, "up": int|None} forrige runde
-_rebooted = set()     # host_id-er oppdaget som restartet i inneværende syklus
+_rebooted = {}        # host_id -> marker for hosts seen restarted that have not been re-scanned yet
 
 
 def _int_or_none(v):
@@ -457,7 +457,7 @@ async def poll_host(engine, host, ifaces, ts):
               "up": _int_or_none(values.get(OID_SYSUPTIME))}
     prev_up = _last_uptime.get(host["host_id"])
     if prev_up is not None and _rebooted_since(prev_up, cur_up):
-        _rebooted.add(host["host_id"])
+        _rebooted[host["host_id"]] = None
         log.warning("[%s] enheten har startet på nytt — re-skann legges i kø", host["address"])
     _last_uptime[host["host_id"]] = cur_up
     out = []
@@ -656,25 +656,48 @@ def _in_rescan_window(conn=None):
 def enqueue_reboot_rescans(conn):
     """Legg re-skann av hver host oppdaget som restartet i kø (scope = host-id). Dedup mot en køet/
     kjørende re-skann av samme host eller av alle. Selve re-skannen kjøres av webappens worker, gjennom
-    SNMP-vernet som vanlig."""
+    SNMP-vernet som vanlig.
+    A host stays listed until its last_rescan_at is newer than the time it was first handled here, so
+    a re-scan that was skipped or failed is queued again in the next cycle. A host that a single-host
+    re-scan job would not cover (missing, disabled or deleted) is dropped from the list."""
     if not _rebooted:
         return
-    hids = sorted(_rebooted)
-    _rebooted.clear()
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(919284)")   # = db.LOCK_JOB_ENQUEUE (se over)
-            for hid in hids:
+            cur.execute("SELECT now()")
+            now = cur.fetchone()[0]
+            done, marked = [], {}
+            for hid in sorted(_rebooted):
+                marker = _rebooted[hid]
+                cur.execute("SELECT address, last_rescan_at FROM host "
+                            "WHERE enabled = 1 AND deleted_at IS NULL AND id = %s", (hid,))
+                row = cur.fetchone()
+                if not row:                          # a single-host re-scan job would not cover it
+                    done.append(hid)
+                    continue
+                address, last_rescan_at = row
+                if marker is not None and last_rescan_at is not None and last_rescan_at > marker:
+                    done.append(hid)                 # the re-scan has run since the first handling
+                    continue
+                if marker is None:
+                    marked[hid] = now
                 cur.execute("SELECT 1 FROM rescan_job WHERE kind='rescan' AND status IN ('queued','running') "
                             "AND scope IN ('all', %s) LIMIT 1", (str(hid),))
                 if not cur.fetchone():
                     cur.execute("INSERT INTO rescan_job (kind, scope, status) VALUES ('rescan', %s, 'queued')",
                                 (str(hid),))
+                    if marker is not None:
+                        log.warning("[%s] the re-scan after the restart has not run yet; a re-scan job is queued", address)
         conn.commit()
     except Exception as e:  # noqa: BLE001
         log.warning("enqueue_reboot_rescans: %s", e)
         try: conn.rollback()
         except Exception: pass
+        return
+    for hid in done:
+        del _rebooted[hid]
+    _rebooted.update(marked)
 
 
 def maybe_enqueue_rescan(conn):

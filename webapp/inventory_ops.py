@@ -72,17 +72,26 @@ def _sync_interfaces(cx, h, discovered):
 
 
 def refresh_host(host_id):
+    """Re-scan one host. Returns the number of updated interfaces, None when the host was skipped
+    (cooldown) or the SNMP query failed, and 0 when the host does not exist."""
+    outcome, n = _refresh_host_outcome(host_id)
+    return None if outcome in ("skipped", "failed") else n
+
+
+def _refresh_host_outcome(host_id):
+    """Re-scan one host and say how it ended: ("ok", n), ("skipped", 0) for the cooldown skip,
+    ("failed", 0) for an SNMP failure, ("missing", 0) when the host does not exist."""
     # G-196: global per-host SNMP-cooldown — re-skann treffer ikke en router oftere enn cooldown'en
     # (delt på tvers av gunicorn-workere, samme sperre som kart-bygg). Re-skann er idempotent upsert
     # (ingen destruktiv sletting), så her er det trygt å HOPPE OVER ved cooldown (kart-bygg defer-er
     # i stedet, for å ikke miste topologi-data). Den planlagte polleren er en egen prosess → unntatt.
     if not snmp_claim(host_id, settings.snmp_cooldown_s()):
         log.info("re-skann: host %s i cooldown — hoppet over (spurt nylig)", host_id)
-        return None
+        return "skipped", 0
     with config() as cx:
         h = cx.execute("SELECT * FROM host WHERE id = %s", (host_id,)).fetchone()
     if not h:
-        return 0
+        return "missing", 0
     log.info("re-skann: %s (%s)", h["name"], h["address"])
     try:
         res = snmp.discover(
@@ -102,7 +111,7 @@ def refresh_host(host_id):
         with config() as cx:
             cx.execute("UPDATE host SET last_rescan_at=now(), last_rescan_error=%s "
                        "WHERE id=%s", (f"{type(e).__name__}: {detail}"[:500], host_id))
-        return None
+        return "failed", 0
     with config() as cx:
         n = _sync_interfaces(cx, h, res.get("interfaces", []))
         # R-009: bokfør vellykket re-skann her (gjelder også manuelt per-host-refresh
@@ -111,7 +120,7 @@ def refresh_host(host_id):
                    "last_rescan_ifaces=%s WHERE id=%s", (n, host_id))
     log.info("re-skann: %s -> %d interface oppdatert (%d fra SNMP)",
              h["name"], n, len(res.get("interfaces", [])))
-    return n
+    return "ok", n
 
 
 def refresh_all():
@@ -122,7 +131,7 @@ def refresh_all():
     total = 0
     for n, hid in enumerate(ids, 1):
         log.info("re-skann ALLE: (%d/%d)", n, len(ids))
-        total += refresh_host(hid) or 0   # R-009: None = host feilet
+        total += refresh_host(hid) or 0   # R-009: None is a host that failed or was skipped
     log.info("re-skann ALLE: FERDIG — %d interface oppdatert på %d hoster", total, len(ids))
     return total, len(ids)
 
@@ -272,6 +281,7 @@ def _claim_and_run(wc):
         cur.execute("UPDATE rescan_job SET total=%s WHERE id=%s", (len(ids), job_id))
     log.info("re-skann-jobb #%d: starter på %d hoster", job_id, len(ids))
     updated = 0
+    n_ok, failed_ids, n_skipped = 0, [], 0
     job_err = None
     try:
         for hid in ids:
@@ -285,15 +295,21 @@ def _claim_and_run(wc):
                 if cur.rowcount == 0:
                     return True
             try:
-                # R-009: refresh_host bokfører selv last_rescan_at/error/ifaces;
-                # None = host feilet (alt registrert på hosten).
-                n = refresh_host(hid) or 0
+                # R-009: the re-scan records last_rescan_at/error/ifaces on the host itself; the
+                # outcome says whether the host was re-scanned, skipped (cooldown), failed or missing.
+                outcome, n = _refresh_host_outcome(hid)
             except Exception as e:  # noqa: BLE001 — backstop (DB-feil o.l.)
                 log.warning("re-skann-jobb #%d: host %s feilet: %s", job_id, hid, e)
                 with config() as cx:
                     cx.execute("UPDATE host SET last_rescan_at=now(), last_rescan_error=%s "
                                "WHERE id=%s", (str(e)[:500], hid))
-                n = 0
+                outcome, n = "failed", 0
+            if outcome == "ok":
+                n_ok += 1
+            elif outcome == "failed":
+                failed_ids.append(hid)
+            elif outcome == "skipped":
+                n_skipped += 1
             updated += n
             with wc.cursor() as cur:
                 cur.execute("UPDATE rescan_job SET done=done+1, updated_ifaces=%s, "
@@ -304,6 +320,9 @@ def _claim_and_run(wc):
     except Exception as e:  # noqa: BLE001
         job_err = str(e)[:500]
         log.exception("re-skann-jobb #%d feilet", job_id)
+    if job_err is None and ids and n_ok == 0:
+        job_err = "no host was re-scanned: %d failed, %d skipped (queried recently)" % (
+            len(failed_ids), n_skipped)
     with wc.cursor() as cur:
         # R-046: finaliser kun hvis vi fortsatt eier jobben — ellers ville den som
         # fullfører sist overskrive status/error fra den som faktisk kjører.
@@ -314,17 +333,20 @@ def _claim_and_run(wc):
             return True
     # G-264: synliggjør hvilke hoster som STÅR med re-skann-feil etter jobben (matcher «re-skann
     # feilet»-merkene i UI), så en intermitterende feil er sporbar uten å lete i per-host-loggen.
-    with config() as cx:
-        failed = cx.execute("SELECT name, last_rescan_error FROM host "
-                            "WHERE id = ANY(%s) AND last_rescan_error IS NOT NULL "
-                            "ORDER BY name", (ids,)).fetchall()
-    if failed:
-        log.warning("re-skann-jobb #%d: ferdig — %d interface oppdatert; %d/%d hoster med re-skann-feil: %s",
-                    job_id, updated, len(failed), len(ids),
-                    "; ".join(f"{r['name']}: {r['last_rescan_error'][:100]}" for r in failed[:10]))
+    if failed_ids or n_skipped:
+        tail = ""
+        if failed_ids:
+            with config() as cx:
+                failed = cx.execute("SELECT name, last_rescan_error FROM host "
+                                    "WHERE id = ANY(%s) AND last_rescan_error IS NOT NULL "
+                                    "ORDER BY name", (failed_ids,)).fetchall()
+            if failed:
+                tail = ": " + "; ".join(f"{r['name']}: {r['last_rescan_error'][:100]}"
+                                        for r in failed[:10])
+        log.warning("re-scan job #%d: finished; %d interfaces updated on %d hosts, %d failed, %d skipped%s",
+                    job_id, updated, len(ids), len(failed_ids), n_skipped, tail)
     else:
-        log.info("re-skann-jobb #%d: ferdig (%d interface oppdatert, %d hoster OK)",
-                 job_id, updated, len(ids))
+        log.info("re-scan job #%d: finished; %d interfaces updated on %d hosts", job_id, updated, len(ids))
     return True
 
 
