@@ -1153,10 +1153,11 @@ def auto_layout(map_id):
 
 @maps_bp.route("/maps/<int:map_id>/node/<int:node_id>/gps-info")
 def node_gps_info(map_id, node_id):
-    """G-235: debug/innsyn pr. node — hvilken GPS/site noden har, HVOR den dataen kommer fra
-    (NetBox vs. manuell/seed), og NØYAKTIG hvor «eksakt» GPS ville plassert den på lerretet
-    (cover-transform = der bakgrunnen faktisk viser punktet). Mater node-menyens «GPS-info» +
-    «GPS plasser». Admin-gated via _maps_guard. Skriver ingenting."""
+    """G-235: insight per node: which GPS position and site the node has, where that data comes from
+    (NetBox, or set by hand or by the seed), and exactly where the GPS position puts the node on the
+    canvas (the cover transform, which is where the background shows the point). Feeds "GPS-info" and
+    "GPS plasser" in the node menu. Read access to the map is enough, through _maps_guard. Writes
+    nothing."""
     with cursor() as cur:
         cur.execute("SELECT width,height,bg_zoom,bg_origin_px,bg_origin_py,bg_w,bg_h "
                     "FROM composer.map WHERE id=%s", (map_id,))
