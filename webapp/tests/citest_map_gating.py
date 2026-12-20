@@ -231,6 +231,38 @@ def run():
               rows == 2 and cl.get(f"/logical/{ast.get('area_id')}").status_code == 200)
         cl.post(f"/logical/map/{at}/discard-draft", headers=H)   # rydd
 
+    # === G-517: the physical archive/restore routes act on physical maps only ===
+    with db.cursor() as c:
+        c.execute("SELECT status, archived_at FROM composer.map WHERE id=%s", (M,))
+        before_m = dict(c.fetchone())
+    check("G-517 logical: /maps/<id>/archive on a published logical map → 409",
+          cl.post(f"/maps/{M}/archive", headers=H).status_code == 409)
+    with db.cursor() as c:
+        c.execute("SELECT status, archived_at FROM composer.map WHERE id=%s", (M,))
+        after_m = dict(c.fetchone())
+    check("G-517 logical: archive leaves status and archived_at unchanged", after_m == before_m,
+          f"{before_m} -> {after_m}")
+    with db.cursor() as c:
+        c.execute("UPDATE composer.map SET status='archived' WHERE id=%s", (M,))
+    check("G-517 logical: /maps/<id>/restore on an archived logical map → 409",
+          cl.post(f"/maps/{M}/restore", headers=H).status_code == 409)
+    check("G-517 logical: restore leaves status 'archived'",
+          (status_of(M) or {}).get("status") == "archived", f"{status_of(M)}")
+    with db.cursor() as c:                                   # put the logical map back as it was
+        c.execute("UPDATE composer.map SET status=%s, archived_at=%s WHERE id=%s",
+                  (before_m["status"], before_m["archived_at"], M))
+    if P:
+        check("G-517 physical: archive on a published map → not 409",
+              cl.post(f"/maps/{P}/archive", headers=H).status_code != 409)
+        check("G-517 physical: status 'archived'", (status_of(P) or {}).get("status") == "archived",
+              f"{status_of(P)}")
+        check("G-517 physical: restore on an archived map → not 409",
+              cl.post(f"/maps/{P}/restore", headers=H).status_code != 409)
+        check("G-517 physical: status 'draft'", (status_of(P) or {}).get("status") == "draft",
+              f"{status_of(P)}")
+        with db.cursor() as c:                               # put the physical map back to published
+            c.execute("UPDATE composer.map SET status='published' WHERE id=%s", (P,))
+
     # rapport
     print("\n=== G-269 kart-gating ===")
     failed = 0

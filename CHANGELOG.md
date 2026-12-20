@@ -37,6 +37,9 @@
   backup directory, so a backup that is started while another one runs stops at once with an error. A
   second backup of the same kind in the same minute also stops with an error; until now it replaced
   the first one without a message. The scripts need `flock`, which is part of util-linux.
+- **Archiving a logical map requires admin on every path:** the archive and restore requests for
+  physical maps also worked on a logical map, so a user with write access to a logical map could archive
+  and restore it without being admin. They now act on physical maps only.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

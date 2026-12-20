@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.1
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Kart: composer (sette sammen) + renderer-data (presentasjon).
@@ -671,8 +671,10 @@ def archive_map(map_id):
     with cursor() as cur:
         # R-006: kun publiserte/parkerte kart kan arkiveres — aldri en scratch (efemer)
         # eller noe en stale fane tror er noe annet. 0 rader -> 409.
+        # This route is for physical maps; a logical map is archived through its own route, which requires admin.
         cur.execute("UPDATE composer.map SET status='archived', archived_at=now(), "
-                    "updated_at=now() WHERE id=%s AND status IN ('published','draft')", (map_id,))
+                    "updated_at=now() WHERE id=%s AND kind='physical' "
+                    "AND status IN ('published','draft')", (map_id,))
         if cur.rowcount == 0:
             return jsonify(error="conflict",
                            msg=i18n.t("msg.maps.archive_conflict")), 409
@@ -686,8 +688,9 @@ def restore_map(map_id):
     with cursor() as cur:
         # R-006: gjenopprett gjelder kun arkiverte kart («Gjenopprett»-knappen vises bare
         # der) — scope på fra-status så en stale fane ikke degraderer et publisert kart.
+        # This route is for physical maps; a logical map is restored through its own route, which requires admin.
         cur.execute("UPDATE composer.map SET status='draft', archived_at=NULL, "
-                    "updated_at=now() WHERE id=%s AND status='archived'", (map_id,))
+                    "updated_at=now() WHERE id=%s AND kind='physical' AND status='archived'", (map_id,))
         if cur.rowcount == 0:
             return jsonify(error="conflict",
                            msg=i18n.t("msg.maps.restore_conflict")), 409
