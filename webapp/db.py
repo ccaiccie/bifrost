@@ -25,6 +25,38 @@ from psycopg2.extras import RealDictCursor
 
 log = logging.getLogger("bifrost.db")
 
+# Warnings from env_int. Each is logged at once, so it reaches the terminal or the container log in every
+# process. One logged before attach_db_logging() is also kept and handed to the database log handler when it
+# is attached, so that it is stored in log_event once and is not printed a second time.
+_env_lock = threading.Lock()
+_env_warned = set()   # the variables whose warning this process has logged
+_env_held = []        # log records waiting for the database log handler
+_env_db_handler = None   # the DbLogHandler on the root logger once attach_db_logging() has run
+
+
+def env_int(name, default):
+    """The whole number in the environment variable `name`, or `default` when it is unset or empty. A
+    value that is not a whole number also gives `default` and a warning, at most once per variable per
+    process."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        with _env_lock:
+            if name in _env_warned or not log.isEnabledFor(logging.WARNING):
+                return default
+            _env_warned.add(name)
+            record = log.makeRecord(log.name, logging.WARNING, __file__, 0,
+                                    "%s=%r is not a whole number; using the default %d",
+                                    (name, value, default), None, func="env_int")
+            log.handle(record)
+            if _env_db_handler is None:
+                _env_held.append(record)
+        return default
+
+
 # ---------------------------------------------------------------------------
 # Advisory-låsnøkler — SENTRALT register for HELE appen (9192xx-serien).
 # Session-låser (pg_advisory_lock) og transaksjonslåser (pg_advisory_xact_lock)
@@ -106,8 +138,8 @@ _DSN = os.environ.get(
 # G-122: timeouts så en DB som ikke SVARER (frossen/blackhole) ikke får requests til å
 # henge i det uendelige — connecten feiler raskt, og en hengende spørring avbrytes
 # (-> OperationalError -> errorhandler -> db_down). Justerbart via .env.
-_CONNECT_TIMEOUT = int(os.environ.get("DB_CONNECT_TIMEOUT", "5"))          # sek
-_STATEMENT_TIMEOUT_MS = int(os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"))  # ms (runtime-spørringer)
+_CONNECT_TIMEOUT = env_int("DB_CONNECT_TIMEOUT", 5)          # sek
+_STATEMENT_TIMEOUT_MS = env_int("DB_STATEMENT_TIMEOUT_MS", 30000)  # ms (runtime-spørringer)
 # Klient-side nettverks-deteksjon: oppdager en DB som slutter å svare (nettverkspartisjon/
 # død peer) og dropper tilkoblingen innen ~10s -> OperationalError -> errorhandler -> db_down.
 # (NB: `docker pause` fryser prosessen mens kjernen fortsatt ACK-er — det kunstige tilfellet
@@ -190,11 +222,25 @@ class DbLogHandler(logging.Handler):
                 _db_notice(f"⚠ DB-LOGG NEDE — log_event utilgjengelig ({n} feil siden sist varsel): {e}")
 
 
+def _db_log_handler():
+    """The DbLogHandler on the root logger, or None."""
+    return next((h for h in logging.getLogger().handlers if isinstance(h, DbLogHandler)), None)
+
+
 def attach_db_logging():
     """Fest DbLogHandler på root-loggeren (idempotent)."""
+    global _env_db_handler
     root = logging.getLogger()
-    if not any(isinstance(h, DbLogHandler) for h in root.handlers):
-        root.addHandler(DbLogHandler())
+    with _env_lock:
+        handler = _db_log_handler()
+        if handler is None:
+            handler = DbLogHandler()
+            root.addHandler(handler)
+        _env_db_handler = handler
+        held = list(_env_held)
+        _env_held.clear()
+    for record in held:      # env_int warnings already printed: stored in log_event only
+        handler.handle(record)
 
 
 def autocommit_conn():

@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 SNMP rescans of interfaces, and the background job queue.
@@ -14,7 +14,7 @@ import time
 from contextlib import contextmanager
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from db import config, Backoff, snmp_claim, rate_purge, LOCK_JOB_ENQUEUE
+from db import config, Backoff, snmp_claim, rate_purge, env_int, LOCK_JOB_ENQUEUE
 import snmp
 import settings
 
@@ -462,12 +462,12 @@ def _requeue_stale(wc):
 
 # G-101: draft-kart (parkerte/abandonerte) ryddes etter så mange dager uten aktivitet.
 # Arkiverte kart expirer ALDRI. 0 = slå av. Gjenbruker soft-delete-tankegangen (G-010).
-DRAFT_EXPIRE_DAYS = int(os.environ.get("DRAFT_EXPIRE_DAYS", "28"))
+DRAFT_EXPIRE_DAYS = env_int("DRAFT_EXPIRE_DAYS", 28)
 # G-109: efemere scratch-kart forkastes normalt av editoren (pagehide/sendBeacon) når man
 # forlater siden. Dør økten brått (krasj/strømbrudd) rekker beaconen aldri å fyre — denne
 # backstop'en rydder forlatte scratcher etter så mange minutter uten aktivitet. 0 = slå av.
 # The one definition: maps.discard_scratch uses the same window.
-SCRATCH_EXPIRE_MIN = int(os.environ.get("SCRATCH_EXPIRE_MIN", "60"))
+SCRATCH_EXPIRE_MIN = env_int("SCRATCH_EXPIRE_MIN", 60)
 _last_draft_purge = 0.0
 
 
@@ -499,7 +499,7 @@ def _maybe_purge_drafts(wc):
 # R-041: log_event (G-062) vokser ellers uten grense — DB-nede-flapping og feilsløyfer
 # kan produsere store radmengder, /logg blir treg og backup blåses opp. Rader eldre enn
 # så mange dager slettes ~1 gang per døgn (batchet, autocommit-conn). 0 = slå av.
-LOG_RETENTION_DAYS = int(os.environ.get("LOG_RETENTION_DAYS", "180"))
+LOG_RETENTION_DAYS = env_int("LOG_RETENTION_DAYS", 180)
 _LOG_PURGE_BATCH = 10000
 _last_log_purge = 0.0
 
@@ -629,7 +629,7 @@ def _maybe_build_ospf(wc):
     0 = av). Singleton-låsen i ospf.run_discovery sikrer at bare ÉN worker faktisk kjører — de
     andre får 'busy' og hopper over. Første bygg skjer like etter boot hvis det aldri er kjørt."""
     global _last_ospf_build
-    interval = int(os.environ.get("OSPF_REBUILD_INTERVAL", "86400"))
+    interval = env_int("OSPF_REBUILD_INTERVAL", 86400)
     if interval <= 0:
         return
     now = time.time()
@@ -665,7 +665,7 @@ def _maybe_build_lsp(wc):
     Kalles KUN i tick der OSPF IKKE kjørte → de to treffer aldri routerne i samme runde. Siste LSP-bygg
     leses fra max(ospf.lsp.last_seen)."""
     global _last_lsp_build
-    interval = int(os.environ.get("LSP_REBUILD_INTERVAL", "86400"))
+    interval = env_int("LSP_REBUILD_INTERVAL", 86400)
     if interval <= 0:
         return
     now = time.time()
@@ -698,8 +698,8 @@ def worker_loop():
                 # G-124: timeouts så en frossen DB ikke får worker-en til å henge.
                 wc = psycopg2.connect(
                     os.environ["DATABASE_URL"],
-                    connect_timeout=int(os.environ.get("DB_CONNECT_TIMEOUT", "5")),
-                    options=f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '30000'))}",
+                    connect_timeout=env_int("DB_CONNECT_TIMEOUT", 5),
+                    options=f"-c statement_timeout={env_int('DB_STATEMENT_TIMEOUT_MS', 30000)}",
                     keepalives=1, keepalives_idle=5, keepalives_interval=2,
                     keepalives_count=3, tcp_user_timeout=10000)
                 wc.autocommit = True

@@ -24,6 +24,11 @@
 - **A graph period can be at most ten years:** a zoom window or a date period longer than that is
   refused with a message. Until now any period was accepted, back to year 1. The fixed periods are
   unchanged.
+- **The poller says when a cycle runs over:** a poll cycle that takes longer than the five-minute interval
+  writes a warning to the log with how long it took.
+- **A mistyped number in `.env` no longer stops Bifrost:** a setting that is a whole number, such as
+  `RESCAN_INTERVAL` or `LOG_RETENTION_DAYS`, stopped the poller or the web application at start when it
+  held anything else. The default is now used, and a warning in the log names the setting and the value.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

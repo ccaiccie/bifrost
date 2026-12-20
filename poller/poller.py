@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.3.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 bifrost poller
@@ -51,10 +51,29 @@ from pysnmp.hlapi.v3arch.asyncio import (
 DSN = os.environ.get("DATABASE_URL",
                      "postgresql://bifrost:bifrost@localhost:5432/bifrost")
 
+# Warnings from _env_int, logged by main() once the boot gate has passed: a log line before that would
+# open the log connection before the web application's migration, and on a fresh volume there is no
+# log_event table yet to store it in.
+_env_warnings = []
+
+
+def _env_int(name, default):
+    """The whole number in the environment variable `name`, or `default` when it is unset or empty. A
+    value that is not a whole number also gives `default`, and its warning is kept for main()."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        _env_warnings.append((name, value, default))
+        return default
+
+
 # G-124: timeouts så en DB som ikke SVARER (frossen/blackhole) ikke får poller-en til å
 # henge — connecten feiler raskt, og en hengende spørring avbrytes -> fanges -> retry.
-_CONNECT_TIMEOUT = int(os.environ.get("DB_CONNECT_TIMEOUT", "5"))
-_STATEMENT_TIMEOUT_MS = int(os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"))
+_CONNECT_TIMEOUT = _env_int("DB_CONNECT_TIMEOUT", 5)
+_STATEMENT_TIMEOUT_MS = _env_int("DB_STATEMENT_TIMEOUT_MS", 30000)
 # Klient-side nettverks-deteksjon (samme som webapp): oppdag en DB som slutter å svare
 # (nettverkspartisjon/død peer) innen ~10s -> tilkoblingen dropper -> fanges -> retry.
 _NET_KW = {"keepalives": 1, "keepalives_idle": 5, "keepalives_interval": 2,
@@ -173,22 +192,22 @@ _last_heartbeat = -3600.0    # G-062: tving en heartbeat ved første syklus, så
 POLL_INTERVAL = 300   # G-197: FAST 5 min. Systemet er bygd på eksakt 5-min poll (rate-beregning,
 # continuous aggregates, peak-intervaller, retention, graf-oppløsninger) → ikke konfigurerbar.
 # Å endre poll-kadens er et re-tunings-prosjekt, ikke et flagg.
-RESCAN_INTERVAL = int(os.environ.get("RESCAN_INTERVAL", "86400"))  # 24t: periodisk ifAlias-synk (G-027/G-081)
+RESCAN_INTERVAL = _env_int("RESCAN_INTERVAL", 86400)  # 24t: periodisk ifAlias-synk (G-027/G-081)
 # G-081: tidsvindu (lokal tid) for periodisk re-skann, f.eks. "2-6" = kun mellom 02 og 06.
 # Tomt = når som helst (gammel oppførsel). Støtter natt-vindu over midnatt, f.eks. "22-5".
 RESCAN_HOURS = os.environ.get("RESCAN_HOURS", "").strip()
-SNMP_TIMEOUT = int(os.environ.get("SNMP_TIMEOUT", "3"))
-SNMP_RETRIES = int(os.environ.get("SNMP_RETRIES", "1"))
+SNMP_TIMEOUT = _env_int("SNMP_TIMEOUT", 3)
+SNMP_RETRIES = _env_int("SNMP_RETRIES", 1)
 # G-312: per-host totaltbudsjett (sekund) rundt HELE poll_host — en treg/hengt host feiler-fort og
 # stjeler ikke intervallet. Bevisst ≫ SNMP_TIMEOUT×(retries+1), men ≪ POLL_INTERVAL (5 min): siden
 # gather kjører alle hoster SAMTIDIG blir syklus-tiden ≈ tregeste host ≤ dette budsjettet.
-POLL_HOST_TIMEOUT = int(os.environ.get("POLL_HOST_TIMEOUT", "60"))
+POLL_HOST_TIMEOUT = _env_int("POLL_HOST_TIMEOUT", 60)
 # G-312: chunk SNMP-GET så vi aldri sender 2×N varbinds i ÉN PDU (tooBig/«too many varbinds» på
 # interface-rike hoster → hele hosten falt ut hver syklus). Konservativ default; kan justeres i env.
-MAX_OIDS_PER_GET = max(2, int(os.environ.get("SNMP_MAX_OIDS_PER_GET", "60")))
+MAX_OIDS_PER_GET = max(2, _env_int("SNMP_MAX_OIDS_PER_GET", 60))
 # Maks antall hoster som polles samtidig i én syklus (vern mot fd-/ulimit-trøbbel og burst ved mange
 # hoster). Under grensen er oppførselen som før (alle samtidig).
-POLL_CONCURRENCY = max(1, int(os.environ.get("POLL_CONCURRENCY", "64")))
+POLL_CONCURRENCY = max(1, _env_int("POLL_CONCURRENCY", 64))
 DEMO = os.environ.get("DEMO_MODE", "0") == "1"
 _demo_counters = {}
 
@@ -757,6 +776,8 @@ async def main():
     _await_boot_gate()            # G-262: vent på webappens boot-migrering FØR vi rører DB (også før
                                   # første DB-logg), så ingen langlevd tilkobling åpnes på gammelt TSDB-bibliotek
     log.info("poller up · interval %ss · demo=%s", POLL_INTERVAL, DEMO)
+    for name, value, default in _env_warnings:
+        log.warning("%s=%r is not a whole number; using the default %d", name, value, default)
     while True:
         start = asyncio.get_event_loop().time()
         # G-122: sørg for en levende DB-tilkobling ØVERST i loopen, guardet. Er DB nede
@@ -786,6 +807,9 @@ async def main():
                     pass
                 conn = None
         elapsed = asyncio.get_event_loop().time() - start
+        if elapsed > POLL_INTERVAL:
+            log.warning("poll cycle took %d s, longer than the interval of %d s; the next cycle starts late",
+                        int(elapsed), POLL_INTERVAL)
         await asyncio.sleep(max(1, POLL_INTERVAL - elapsed))
 
 
