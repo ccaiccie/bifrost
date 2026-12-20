@@ -116,7 +116,8 @@ and deactivating a user or resetting a password logs them out at once. There are
 | **admin** | Everything | Everything |
 
 **Maps are shared one at a time**, and physical and logical maps work the same way: a group gets read
-or write access to exactly the maps you choose. Anyone who can see a logical map can also use its
+or write access to exactly the maps you choose. Whoever can see a map also sees the traffic on its
+links and can open the graph of each link. Anyone who can see a logical map can also use its
 routing lens. Only a few functions are held back: operators create maps, and only admins collect OSPF
 and LSP data from the routers again. An admin can also **lock** a physical map so that everyone else
 can only read it.

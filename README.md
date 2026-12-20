@@ -96,8 +96,10 @@ page and API checks access on its own. The three system groups are fixed:
 | `admin` | Everything. | Everything. |
 
 Manage users, groups and grants under **Admin → Users & groups (Brukere & grupper)**. Map access (none,
-read or write) is set per map, for physical and logical maps alike. An admin can **lock** a map
-(🔒 Lås) so it is read-only for everyone except admins.
+read or write) is set per map, for physical and logical maps alike. Read access to a map gives
+everything on it: the nodes and links, the traffic on each link, and the graph with the history of each
+link. The History page is a separate tool for operators. An admin can **lock** a map (🔒 Lås) so it is
+read-only for everyone except admins.
 
 Passwords are hashed with Argon2id. Deactivating a user or setting a new password logs them out at
 once. Sessions last at most 18 hours for the break-glass admin and `admin`-group members
