@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.3.5
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Bifrost - VARM backup (ingen nedetid).
 #   Hele databasen (trafikkdata + config) via pg_dump (-Fc, komprimert).
@@ -23,10 +23,20 @@ BACKUP_DIR="${BACKUP_DIR:-./backup}"
 RETENTION_COUNT="${RETENTION_COUNT:-10}"
 mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
+# One backup at a time, hot or cold: both scripts take the same lock and hold it until they end.
+# A second run stops here instead of writing into the files of the first.
+LOCK="$BACKUP_DIR/.backup.lock"
+command -v flock >/dev/null 2>&1 || { echo "FEIL: finner ikke 'flock' (util-linux), som backupen bruker som lås." >&2; exit 1; }
+exec 9>"$LOCK"
+flock -n 9 || { echo "FEIL: en annen backup kjører allerede (låsen $LOCK er opptatt). Ingen backup er tatt." >&2; exit 1; }
 STAMP="$(date +%F_%H%M)"
 
 resolve_passphrase backup
 sfx=""; encrypting && sfx=".enc"
+# A backup never replaces an existing one. The name holds the minute, so a second run in the same
+# minute stops here, before any work is done.
+out="$BACKUP_DIR/tsdb-$STAMP.dump$sfx"
+[ ! -e "$out" ] || { echo "FEIL: $out finnes allerede (en backup er tatt i dette minuttet). Ingen ny backup er tatt." >&2; exit 1; }
 
 echo "==> Database     -> tsdb-$STAMP.dump$sfx (pg_dump$( encrypting && echo ' + kryptert'))"
 tmp="$BACKUP_DIR/tsdb-$STAMP.dump$sfx.partial"
@@ -36,7 +46,7 @@ if encrypting; then
 else
   docker compose exec -T db pg_dump -U bifrost -Fc bifrost > "$tmp"
 fi
-mv "$tmp" "$BACKUP_DIR/tsdb-$STAMP.dump$sfx"
+mv "$tmp" "$out"
 
 if [ -f .env ]; then
   cp .env "$BACKUP_DIR/env-$STAMP.bak"

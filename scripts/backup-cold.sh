@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.3
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Bifrost - KALD backup.
 #   Stopper stacken og tar tarball av database-volumet. Trafikkdata OG config
@@ -25,11 +25,21 @@ BACKUP_DIR="${BACKUP_DIR:-./backup}"
 RETENTION_COUNT="${RETENTION_COUNT:-10}"
 mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
+# One backup at a time, hot or cold: both scripts take the same lock and hold it until they end.
+# A second run stops here instead of writing into the files of the first.
+LOCK="$BACKUP_DIR/.backup.lock"
+command -v flock >/dev/null 2>&1 || { echo "FEIL: finner ikke 'flock' (util-linux), som backupen bruker som lås." >&2; exit 1; }
+exec 9>"$LOCK"
+flock -n 9 || { echo "FEIL: en annen backup kjører allerede (låsen $LOCK er opptatt). Ingen backup er tatt." >&2; exit 1; }
 STAMP="$(date +%F_%H%M)"
 
 # Passord FØR vi stopper stacken (prompt skal ikke skje midt i nedetiden).
 resolve_passphrase backup
 sfx=""; encrypting && sfx=".enc"
+# A backup never replaces an existing one. The name holds the minute, so a second run in the same
+# minute stops here, before any work is done.
+out="$BACKUP_DIR/tsdata-$STAMP.tgz$sfx"
+[ ! -e "$out" ] || { echo "FEIL: $out finnes allerede (en backup er tatt i dette minuttet). Ingen ny backup er tatt." >&2; exit 1; }
 
 # G-317: aldri la stacken stå stoppet hvis et steg feiler (set -e) — restart på enhver exit.
 trap 'docker compose start >/dev/null 2>&1 || true' EXIT
@@ -63,7 +73,7 @@ else
   docker run --rm --volumes-from "$db_cid" alpine:3.25.1 \
     tar czf - -C /var/lib/postgresql --exclude './.replaced-*' . > "$tmp"
 fi
-mv "$tmp" "$BACKUP_DIR/tsdata-$STAMP.tgz$sfx"
+mv "$tmp" "$out"
 
 if [ -f .env ]; then
   cp .env "$BACKUP_DIR/env-$STAMP.bak"

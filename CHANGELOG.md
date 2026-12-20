@@ -33,6 +33,10 @@
   cooldown is refused with the message a re-scan gives, so a device that is not registered yet is not
   queried more often than one that is. An address is compared and stored in one spelling, so an IPv6
   address written in another way is recognised as the same device.
+- **Backups no longer run over each other:** `backup-hot.sh` and `backup-cold.sh` share one lock in the
+  backup directory, so a backup that is started while another one runs stops at once with an error. A
+  second backup of the same kind in the same minute also stops with an error; until now it replaced
+  the first one without a message. The scripts need `flock`, which is part of util-linux.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

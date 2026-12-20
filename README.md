@@ -234,7 +234,8 @@ the scripts from the repository root:
 | `./scripts/restore.sh data <file>` | Restores one file; `.tgz` or `.dump` decides the method |
 
 Each backup also saves `.env` as `backup/env-<stamp>.bak`. The newest 10 files of each kind are kept
-(`RETENTION_COUNT`).
+(`RETENTION_COUNT`). Only one backup runs at a time, and a backup never replaces an existing one: the
+stamp holds the minute, so a second run of the same kind in the same minute stops with an error.
 
 **Encryption.** Backups are encrypted by default (`openssl`, AES-256 with PBKDF2) and end in `.enc`.
 Give the passphrase at the hidden prompt, or in `BACKUP_PASSPHRASE` for cron. It is never stored, so
