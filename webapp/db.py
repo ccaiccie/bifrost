@@ -1223,6 +1223,16 @@ def rate_peek(bucket, window_s):
     return row["hits"] if row else 0
 
 
+def rate_left(bucket, window_s):
+    """Seconds until the window of `bucket` runs out (0 = no live window). Read-only, for the message
+    that says how long to wait when a bucket refuses."""
+    with config() as cx:
+        row = cx.execute(
+            "SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM (window_start + make_interval(secs => %s) - now()))))::int "
+            "AS left_s FROM rate_event WHERE bucket = %s", (window_s, bucket)).fetchone()
+    return (row["left_s"] or 0) if row else 0
+
+
 def rate_bump(bucket, window_s):
     """G-300 K5: registrer ETT treff for `bucket`; nullstill vinduet hvis det er utløpt. Returnerer
     nytt antall. Delt/global (DB) på tvers av workere; atomisk via INSERT … ON CONFLICT."""

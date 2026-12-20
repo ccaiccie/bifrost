@@ -6,6 +6,8 @@ We test that what should work works, and that what is wrong is stopped:
   - a POST without a CSRF token, or with a wrong one, is refused (403) and changes nothing,
   - re-scanning a host is a POST with the token: a GET is refused (405), and inside the cooldown the
     device is not queried,
+  - discover asks a device once inside the cooldown, whatever the spelling of its address, and an
+    address registered in another spelling is refused as already registered,
   - the login `next` target only allows paths inside the app (no open redirect),
   - hostile text in a host or map name is shown escaped, never as markup,
   - a graph period given as dates (d_from/d_to) is answered with data when it can be used, and
@@ -108,6 +110,57 @@ def run():
         with db.config() as cx:
             cx.execute("DELETE FROM host WHERE id=%s", (rid,))
             cx.commit()
+
+    # --- discover: one attempt per address inside the cooldown, in any spelling of the address ---
+    import i18n
+    import settings as appsettings
+    snmp_mod = appmod.snmp
+    real_discover = snmp_mod.discover
+    calls = []
+
+    def stub_discover(address, **kw):                    # no SNMP traffic: counts the calls
+        calls.append(address)
+        return {"sysname": "citest-discover-stub", "interfaces": [
+            {"if_index": 1, "if_name": "ge-0/0/1", "alias": "citest", "speed_mbps": 1000,
+             "physical": True, "up": True, "sugg_role": None, "sugg_cp": None, "sugg_asn": None}]}
+
+    buckets = ("discover:2001:db8::97", "discover:2001:db8::96")
+
+    def forget_discover():
+        with db.config() as cx:
+            cx.execute("DELETE FROM rate_event WHERE bucket = ANY(%s)", (list(buckets),))
+            cx.execute("DELETE FROM host WHERE name='citest-discover-v6'")
+            cx.commit()
+
+    def discover(address):
+        return cl.post("/admin/discover", data={"address": address, "snmp_version": "2c",
+                                                "snmp_community": "public"},
+                       headers={"X-CSRFToken": "t"}).get_data(as_text=True)
+
+    forget_discover()
+    cooldown_text = i18n.t("msg.app.snmp_cooldown", cooldown=appsettings.snmp_cooldown_s()).split("{left}")[0]
+    snmp_mod.discover = stub_discover
+    try:
+        discover("2001:db8::97")
+        check("discover: a first attempt on an unregistered address queries the device once",
+              len(calls) == 1, calls)
+        body = discover("2001:db8::97")
+        check("discover: a second attempt inside the cooldown is refused and does not query the device",
+              cooldown_text in body and len(calls) == 1, calls)
+        body = discover("2001:DB8:0:0::0097")
+        check("discover: the same IPv6 address in another spelling is refused the same way",
+              cooldown_text in body and len(calls) == 1, calls)
+        with db.config() as cx:
+            cx.execute("INSERT INTO host (name, address, snmp_community) "
+                       "VALUES ('citest-discover-v6','2001:DB8:0::96','public')")
+            cx.commit()
+        body = discover("2001:db8::96")
+        check("discover: a host stored in another spelling of the address is refused as registered",
+              i18n.t("msg.app.address_registered", address="2001:db8::96", name="citest-discover-v6") in body
+              and len(calls) == 1, calls)
+    finally:
+        snmp_mod.discover = real_discover
+        forget_discover()
 
     # --- login `next`: only paths inside the app ---
     for target in ("//evil.example", "/\\evil.example", "https://evil.example/", "http:/evil.example",

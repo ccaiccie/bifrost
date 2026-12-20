@@ -373,7 +373,7 @@
   "setting.mpls_lsp_max_rows.label": "MPLS LSP — max rows per router",
   "setting.mpls_lsp_max_rows.help": "Protection against overload: the LSP SNMP walk stops after this many rows per router. Default 500. Raise it if you need more LSPs; lower it if the routers notice the load.",
   "setting.snmp_cooldown_min.label": "SNMP cooldown per router (min)",
-  "setting.snmp_cooldown_min.help": "Minimum time between on-demand SNMP queries to the SAME router (rebuild OSPF/LSP, re-scan) — global, whoever triggers them and from where. Default 1 min, minimum 1. The scheduled poller is exempt.",
+  "setting.snmp_cooldown_min.help": "Minimum time between on-demand SNMP queries to the SAME router (rebuild OSPF/LSP, re-scan, discover) — global, whoever triggers them and from where. Default 1 min, minimum 1. The scheduled poller is exempt.",
   "setting.http_cooldown_min.label": "External HTTP cooldown (min)",
   "setting.http_cooldown_min.help": "Minimum time between on-demand calls to the SAME external service (e.g. NetBox sync) — global, whoever triggers them and from where. Default 1 min, minimum 1.",
   "setting.max_interface_speed_mbps.label": "Max interface speed / rate cap (Mbps)",

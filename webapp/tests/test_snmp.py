@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """CI-enhetstester for `snmp.classify` (rolle/motpart/ASN fra ifAlias), SNMP-tekst (UTF-8 med latin-1
 som reserve), advarselen om tegn utenfor ASCII og ifDescr-reserven når ifXTable mangler.
@@ -75,6 +75,18 @@ class NonAsciiWarning(unittest.TestCase):
 
     def test_no_warning_for_ascii(self):
         self.assertIsNone(snmp.non_ascii_warning(community="public", user="mon", auth_pass="x", priv_pass="y"))
+
+
+class CanonicalIp(unittest.TestCase):
+    def test_ipv4(self):
+        self.assertEqual(snmp.canonical_ip(" 192.0.2.1 "), "192.0.2.1")
+
+    def test_ipv6_in_two_spellings(self):
+        self.assertEqual(snmp.canonical_ip("2001:DB8:0:0:0:0:0:1"), "2001:db8::1")
+        self.assertEqual(snmp.canonical_ip("2001:db8::0001"), "2001:db8::1")
+
+    def test_not_an_address(self):
+        self.assertIsNone(snmp.canonical_ip("router.example.net"))
 
 
 class IfDescrFallback(unittest.TestCase):

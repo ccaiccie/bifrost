@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.4.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 SNMP discovery for the admin side (new in 0.1.1).
@@ -67,6 +67,17 @@ def valid_ip(addr):
         return True
     except ValueError:
         return False
+
+
+def canonical_ip(addr):
+    """The canonical text of a valid IP address (one spelling per address, so an IPv6 address written
+    in another way compares equal), or None when addr is not an IP address."""
+    if not isinstance(addr, str):
+        return None
+    try:
+        return str(ipaddress.ip_address(addr.strip()))
+    except ValueError:
+        return None
 
 
 def valid_secret(s):

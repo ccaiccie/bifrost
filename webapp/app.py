@@ -17,7 +17,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from flask.sessions import SecureCookieSessionInterface
 import psycopg2                                    # G-122: fange DB-feil i en global errorhandler
 from db import (cursor, config, init_config, attach_db_logging, ensure_schema_ready, Backoff,
-                rate_peek, rate_bump, report_skipped_migrations,
+                rate_peek, rate_bump, rate_left, report_skipped_migrations,
                 snmp_claim, snmp_cooldown_left)
 
 _db_err_backoff = Backoff()   # G-124: stegvis logging av DB-feil i errorhandler (ikke per request)
@@ -2443,14 +2443,31 @@ def admin_netbox_resolve():
     return jsonify({"address": netbox.resolve_device_address(request.args.get("id", ""))})
 
 
+def _host_at_address(cx, address, exclude_id=None):
+    """The active host (name, address) whose stored address is the same IP as `address` in any spelling,
+    or None. A stored address that is not an IP address is compared as text, without regard to case."""
+    want = snmp.canonical_ip(address)
+    sql = "SELECT id, name, address FROM host WHERE deleted_at IS NULL"
+    args = ()
+    if exclude_id is not None:
+        sql, args = sql + " AND id <> %s", (exclude_id,)
+    for h in cx.execute(sql + " ORDER BY id", args).fetchall():
+        stored = h["address"] or ""
+        stored_ip = snmp.canonical_ip(stored)
+        if (stored_ip == want) if (stored_ip and want) else (stored.lower() == address.lower()):
+            return h
+    return None
+
+
 @app.route("/admin/discover", methods=["POST"])
 def discover():
     f = request.form
-    address = f["address"].strip()
+    typed = f["address"].strip()
     # G-312: håndhev IP på input — polleren/SNMP-en skal aldri treffe et hostname (unngår DNS-heng).
-    if not snmp.valid_ip(address):
+    address = snmp.canonical_ip(typed)
+    if address is None:
         return render_template("_discover.html", roles=ROLES,
-            error=i18n.t("msg.app.bad_ip_address", address=address))
+            error=i18n.t("msg.app.bad_ip_address", address=typed))
     # G-339: valider SNMP-versjon/proto mot allow-list + avvis kontrolltegn i secrets.
     _okc, _cerr = snmp.valid_creds(f.get("snmp_version", "2c"), f.get("snmp_auth_proto") or None,
         f.get("snmp_priv_proto") or None, f.get("snmp_community") or None,
@@ -2459,11 +2476,19 @@ def discover():
         return render_template("_discover.html", roles=ROLES, error=_cerr)
     # G-061: ikke la deg skanne en host som alt er registrert (bruk «Re-skann» i stedet).
     with config() as cx:
-        dup = cx.execute("SELECT name FROM host WHERE address=%s AND deleted_at IS NULL",
-                         (address,)).fetchone()
+        dup = _host_at_address(cx, address)
     if dup:
         return render_template("_discover.html", roles=ROLES,
             error=i18n.t("msg.app.address_registered", address=address, name=dup["name"]))
+    # The SNMP cooldown holds for a device that is not registered yet too: one attempt per address inside
+    # the window, whether the device answered or not.
+    import settings as appsettings
+    cooldown = appsettings.snmp_cooldown_s()
+    bucket = "discover:" + address
+    if rate_peek(bucket, cooldown) >= 1:
+        return render_template("_discover.html", roles=ROLES,
+            error=i18n.t("msg.app.snmp_cooldown", cooldown=cooldown, left=rate_left(bucket, cooldown)))
+    rate_bump(bucket, cooldown)
     creds = dict(
         address=address,
         version=f.get("snmp_version", "2c"),
@@ -2536,13 +2561,14 @@ _DISC_KEEP = 5   # ulagrede «Oppdag»-resultater som holdes i økta samtidig (e
 @app.route("/admin/host/discover-save", methods=["POST"])
 def discover_save():
     f = request.form
-    name, address = f["name"].strip(), f["address"].strip()
+    name, typed = f["name"].strip(), f["address"].strip()
     if not name:
         return _hosts_partial(error=i18n.t("msg.app.host_name_empty"))
     # G-312: håndhev IP på input (samme som discover) — SNMP-mål skal være IP, aldri hostname.
-    if not snmp.valid_ip(address):
+    address = snmp.canonical_ip(typed)
+    if address is None:
         return _hosts_partial(
-            error=i18n.t("msg.app.bad_ip_address", address=address))
+            error=i18n.t("msg.app.bad_ip_address", address=typed))
     # Innstillingene hentes fra økta under denne oppdagelsens nøkkel (ikke fra klient-felt, G-298).
     disc_key = f.get("disc_key") or ""
     _entry = (session.get("_disc") or {}).get(disc_key)
@@ -2586,8 +2612,7 @@ def discover_save():
             # hverandre (tidligere «name=%s AND address=%s» slapp case-/felt-varianter gjennom).
             clash = cx.execute(
                 "SELECT name, address FROM host WHERE deleted_at IS NULL "
-                "AND (lower(name) = lower(%s) OR lower(address) = lower(%s)) LIMIT 1",
-                (name, address)).fetchone()
+                "AND lower(name) = lower(%s) LIMIT 1", (name,)).fetchone() or _host_at_address(cx, address)
             if clash:
                 return _hosts_partial(error=i18n.t("msg.app.host_clash", name=name, address=address,
                                                    other_name=clash["name"],
@@ -2598,7 +2623,7 @@ def discover_save():
                                   snmp_priv_proto, snmp_priv_pass)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
             """, (
-                f["name"].strip(), f["address"].strip(), f.get("snmp_version", "2c"),
+                f["name"].strip(), address, f.get("snmp_version", "2c"),
                 _sc.get("community"), _sc.get("user"),          # G-298: secrets fra økta
                 _sc.get("auth_proto"), _sc.get("auth_pass"),
                 _sc.get("priv_proto"), _sc.get("priv_pass"),
@@ -2689,13 +2714,14 @@ def edit_host(host_id):
 def update_host(host_id):
     f = request.form
     name = f["name"].strip()
-    address = f["address"].strip()
+    typed = f["address"].strip()
     if not name:
         return _hosts_partial(error=i18n.t("msg.app.host_name_empty"))
     # G-312: håndhev IP på input — SNMP-mål skal være IP, aldri hostname (unngår DNS-heng).
-    if not snmp.valid_ip(address):
+    address = snmp.canonical_ip(typed)
+    if address is None:
         return _hosts_partial(
-            error=i18n.t("msg.app.bad_ip_address", address=address))
+            error=i18n.t("msg.app.bad_ip_address", address=typed))
     # G-339: valider SNMP-versjon/proto mot allow-list + avvis kontrolltegn i secrets.
     _okc, _cerr = snmp.valid_creds(f.get("snmp_version", "2c"), f.get("snmp_auth_proto") or None,
         f.get("snmp_priv_proto") or None, f.get("snmp_community") or None,
@@ -2709,8 +2735,8 @@ def update_host(host_id):
             # (router-id ↔ host.address). Pen feilmelding i stedet for IntegrityError-500 (G-059).
             clash = cx.execute(
                 "SELECT name, address FROM host WHERE deleted_at IS NULL AND id <> %s "
-                "AND (lower(name) = lower(%s) OR lower(address) = lower(%s)) LIMIT 1",
-                (host_id, name, address)).fetchone()
+                "AND lower(name) = lower(%s) LIMIT 1",
+                (host_id, name)).fetchone() or _host_at_address(cx, address, exclude_id=host_id)
             if clash:
                 felt = (i18n.t("msg.app.clash_field_name", value=name)
                         if clash["name"].lower() == name.lower()

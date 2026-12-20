@@ -29,6 +29,10 @@
 - **A mistyped number in `.env` no longer stops Bifrost:** a setting that is a whole number, such as
   `RESCAN_INTERVAL` or `LOG_RETENTION_DAYS`, stopped the poller or the web application at start when it
   held anything else. The default is now used, and a warning in the log names the setting and the value.
+- **Discover waits like a re-scan does:** a new attempt to discover the same address inside the SNMP
+  cooldown is refused with the message a re-scan gives, so a device that is not registered yet is not
+  queried more often than one that is. An address is compared and stored in one spelling, so an IPv6
+  address written in another way is recognised as the same device.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

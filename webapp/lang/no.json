@@ -373,7 +373,7 @@
   "setting.mpls_lsp_max_rows.label": "MPLS LSP — maks rader pr. router",
   "setting.mpls_lsp_max_rows.help": "Vern mot overlast: LSP-SNMP-walken stopper etter så mange rader pr. router. Default 500. Øk hvis du trenger flere LSP-er; senk hvis routerne merker last.",
   "setting.snmp_cooldown_min.label": "SNMP-cooldown pr. router (min)",
-  "setting.snmp_cooldown_min.help": "Minste tid mellom on-demand-SNMP-spørringer mot SAMME router (rebygg OSPF/LSP, re-skann) — global, uansett hvem/hvor. Default 1 min, minimum 1. Den planlagte polleren er unntatt.",
+  "setting.snmp_cooldown_min.help": "Minste tid mellom on-demand-SNMP-spørringer mot SAMME router (rebygg OSPF/LSP, re-skann, oppdag) — global, uansett hvem/hvor. Default 1 min, minimum 1. Den planlagte polleren er unntatt.",
   "setting.http_cooldown_min.label": "Ekstern-HTTP-cooldown (min)",
   "setting.http_cooldown_min.help": "Minste tid mellom on-demand-kall mot SAMME eksterne tjeneste (f.eks. NetBox-sync) — global, uansett hvem/hvor. Default 1 min, minimum 1.",
   "setting.max_interface_speed_mbps.label": "Maks interface-hastighet / rate-tak (Mbps)",
