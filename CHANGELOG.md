@@ -47,6 +47,11 @@
 - **A re-scan that re-scanned nothing is shown as failed:** a re-scan job where every device failed or
   was skipped was shown as done. It now ends as failed, with the number of devices that failed and
   that were skipped, and the closing log line of every job gives the same numbers.
+- **The About page no longer reads every reading:** the page took about a second with 14 million
+  readings, and a few open About pages could make other pages wait. It now asks for each figure on its
+  own, and the figures that only operators and admins see are read only for them. The number of
+  readings is the database's estimate, which can be slightly behind the exact number for a few
+  minutes.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

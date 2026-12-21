@@ -810,6 +810,23 @@ def _dur(secs):
     return i18n.t("about.dur.minutes", m=m)
 
 
+def _sample_count():
+    """Number of readings in if_sample for the About page: TimescaleDB's estimate, or an exact
+    count when the estimate fails or is not a positive integer (a new or empty table is cheap to
+    count, and must not show 0 while it holds data)."""
+    try:
+        with cursor() as cur:
+            cur.execute("SELECT approximate_row_count('if_sample') AS n")
+            n = cur.fetchone()["n"]
+    except Exception:  # noqa: BLE001
+        n = None
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
+    with cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS n FROM if_sample")
+        return cur.fetchone()["n"]
+
+
 @app.route("/about")
 def about():
     now = datetime.now(timezone.utc)
@@ -834,20 +851,28 @@ def about():
     except Exception:  # noqa: BLE001 — G-325: ekte bug LOGGES, ikke stille «mangler»
         log.exception("about: config-status feilet (ikke DB)")
 
+    # Each figure is its own statement: asked together they force a read of every row, while
+    # each alone is fast. The newest reading drives the status every user sees; the other
+    # figures appear only in the operator statistics (show_stats) and are read only for them.
+    show_stats = acl.is_operator()
     try:
         with cursor() as cur:
-            cur.execute("""SELECT COUNT(*) AS n, MIN(time) AS tmin, MAX(time) AS tmax,
-                                  COUNT(DISTINCT interface_id) AS nif FROM if_sample""")
-            r = cur.fetchone()
-        s.update(samples=r["n"], first=r["tmin"], last=r["tmax"],
-                 ifaces_with_data=r["nif"], metrics_ok=True)
-        s["fresh_label"], _ = _freshness(r["tmax"])
-        if r["tmax"]:
-            age = (now - r["tmax"]).total_seconds()
+            cur.execute("SELECT MAX(time) AS tmax FROM if_sample")
+            tmax = cur.fetchone()["tmax"]
+            if show_stats:
+                cur.execute("SELECT MIN(time) AS tmin FROM if_sample")
+                tmin = cur.fetchone()["tmin"] or tmax   # readings can be removed between the two statements
+        if show_stats:
+            s.update(samples=_sample_count(), first=tmin)
+        s.update(last=tmax, metrics_ok=True)
+        s["fresh_label"], _ = _freshness(tmax)
+        if tmax:
+            age = (now - tmax).total_seconds()
             s["live"] = age < max(3 * POLL_INTERVAL, 180)
-            s["first"] = r["tmin"].astimezone(app_tz())
-            s["last"] = r["tmax"].astimezone(app_tz())
-            s["next"] = (r["tmax"] + timedelta(seconds=POLL_INTERVAL)).astimezone(app_tz())
+            if show_stats and tmin:
+                s["first"] = tmin.astimezone(app_tz())
+            s["last"] = tmax.astimezone(app_tz())
+            s["next"] = (tmax + timedelta(seconds=POLL_INTERVAL)).astimezone(app_tz())
         else:
             s["live"] = False
     except psycopg2.Error:      # DB nede: siden viser selv at metrics mangler
@@ -856,7 +881,7 @@ def about():
         log.exception("about: metrics-status feilet (ikke DB)")
 
     # Lagret data på disk – egen blokk så en feilende funksjon ikke rører resten.
-    if s["metrics_ok"]:
+    if show_stats and s["metrics_ok"]:
         for q in ("SELECT pg_size_pretty(hypertable_size('if_sample')) AS sz",
                   "SELECT pg_size_pretty(pg_total_relation_size('if_sample')) AS sz"):
             try:
@@ -868,7 +893,7 @@ def about():
                 s["disk"] = None
 
     # Datainnhenting: hvor mange polled-interface mangler ferske data (kun antall).
-    if s["config_ok"] and s["metrics_ok"]:
+    if show_stats and s["config_ok"] and s["metrics_ok"]:
         try:
             with cursor() as cur:
                 cur.execute("SELECT interface_id, MAX(time) AS m "
@@ -883,7 +908,7 @@ def about():
         except Exception:  # noqa: BLE001 — G-325: ekte bug LOGGES, ikke stille «mangler»
             log.exception("about: stale-telling feilet (ikke DB)")
 
-    return render_template("about.html", s=s, show_stats=acl.is_operator())
+    return render_template("about.html", s=s, show_stats=show_stats)
 
 
 # ---------------------------------------------------------------------------

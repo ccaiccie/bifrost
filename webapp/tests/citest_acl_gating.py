@@ -10,6 +10,7 @@ ekte DB. Dekker: deny-baseline (A2), operatør-sonen (A3), kart-write-grant + ka
   python tests/citest_acl_gating.py     # exit 1 ved feil (CI rød)
 """
 import os
+import re
 import sys
 import time
 
@@ -18,6 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import db            # noqa: E402
 import auth          # noqa: E402
 import acl           # noqa: E402
+import i18n          # noqa: E402
 import sessions as srv   # noqa: E402
 import app as appmod     # noqa: E402
 
@@ -193,6 +195,23 @@ def run():
     # === admin-GRUPPE-bruker har admin-flaten ===
     check("admin-gruppe-bruker: /admin 200", ca.get("/admin").status_code == 200)
     check("admin-gruppe-bruker: /history 200", ca.get("/history").status_code == 200)
+
+    # === About page: the stored-data statistics are operator-only; the status is for everyone ===
+    stored, operations = i18n.t("about.stored"), i18n.t("about.operations")
+    r = bg.get("/about")
+    html = r.get_data(as_text=True)
+    m = re.search(r'<span class="stat-k">%s</span>\s*<span class="stat-v mono">([^<]*)</span>'
+                  % re.escape(i18n.t("about.stat.samples")), html)
+    shown = m.group(1).strip() if m else ""
+    check("about admin: 200", r.status_code == 200, f"status {r.status_code}")
+    check("about admin: statistics block present", f"<h2>{stored}</h2>" in html)
+    check("about admin: readings is a non-negative integer",
+          re.fullmatch(r"\d+", re.sub(r"[\s,.]", "", shown)) is not None, f"shown {shown!r}")
+    r = cb.get("/about")
+    html = r.get_data(as_text=True)
+    check("about brukere: 200", r.status_code == 200, f"status {r.status_code}")
+    check("about brukere: statistics block absent", f"<h2>{stored}</h2>" not in html)
+    check("about brukere: status block present", f"<h2>{operations}</h2>" in html)
 
     # === A7: migrering av legacy view-bruker (user_grant + group_id NULL) ===
     LEG = "citest-acl-legacy"
