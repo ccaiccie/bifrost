@@ -12,6 +12,7 @@ import asyncio
 import ipaddress
 import os
 import re
+import unicodedata
 
 from pysnmp.hlapi.v3arch.asyncio import (
     SnmpEngine, CommunityData, UsmUserData, ContextData,
@@ -32,8 +33,10 @@ DISCOVER_TIMEOUT = int(os.environ.get("DISCOVER_TIMEOUT", "100"))
 
 def text(value):
     """Text from an SNMP value. Strings arrive as bytes: they are read as UTF-8, with latin-1 as the
-    fallback, so æøå come out right either way. An IP address keeps its dotted form. NUL characters
-    (which Postgres refuses in text) are removed."""
+    fallback, so æøå come out right either way. An IP address keeps its dotted form. Control and
+    format characters are removed: NUL (which Postgres refuses in text), the C1 controls, and the
+    invisible characters that change the direction or the look of a name. A tab, a line break and a
+    line or paragraph separator become a space."""
     if any(c.__name__ == "IpAddress" for c in type(value).__mro__):
         s = value.prettyPrint()
     elif hasattr(value, "asOctets"):
@@ -44,7 +47,14 @@ def text(value):
             s = raw.decode("latin-1")
     else:
         s = value.prettyPrint() if hasattr(value, "prettyPrint") else str(value)
-    return s.replace("\x00", "")
+    out = []
+    for c in s:
+        cat = unicodedata.category(c)
+        if c in "\t\n\r" or cat in ("Zl", "Zp"):
+            out.append(" ")
+        elif cat not in ("Cc", "Cf"):
+            out.append(c)
+    return "".join(out)
 
 
 _FIELD_LABELS = {"community": "community", "user": "user (v3)", "auth_pass": "auth pass (v3)",

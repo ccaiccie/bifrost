@@ -52,6 +52,11 @@
   own, and the figures that only operators and admins see are read only for them. The number of
   readings is the database's estimate, which can be slightly behind the exact number for a few
   minutes.
+- **Invisible characters are removed from names read over SNMP:** a device name, an interface name or
+  an interface description could carry control characters and invisible formatting characters, such
+  as the one that reverses the writing direction, and then look different from what it was. They are
+  now removed when the text is read, and a tab or a line break becomes a space. A stored name is
+  cleaned at the next re-scan.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

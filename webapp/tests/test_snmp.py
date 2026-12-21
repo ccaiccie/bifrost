@@ -60,6 +60,28 @@ class Text(unittest.TestCase):
         from pysnmp.proto.rfc1902 import IpAddress
         self.assertEqual(snmp.text(IpAddress("10.0.0.1")), "10.0.0.1")
 
+    def test_invisible_format_characters_are_removed(self):
+        from pysnmp.proto.rfc1902 import OctetString
+        # right-to-left override, zero-width space, byte order mark and soft hyphen
+        name = "core\u202e1-rtr\u200b\ufeff\u00ad"
+        self.assertEqual(snmp.text(OctetString(name.encode("utf-8"))), "core1-rtr")
+
+    def test_control_characters_are_removed(self):
+        from pysnmp.proto.rfc1902 import OctetString
+        self.assertEqual(snmp.text(OctetString(b"ge-0/0/1\x07\x1b[31m")), "ge-0/0/1[31m")
+        # 0x85 is not valid UTF-8 on its own: latin-1 reads it as a C1 control
+        self.assertEqual(snmp.text(OctetString(b"uplink\x85")), "uplink")
+
+    def test_line_breaks_and_tabs_become_a_space(self):
+        from pysnmp.proto.rfc1902 import OctetString
+        self.assertEqual(snmp.text(OctetString("to core\r\nport 1\tfibre\u2028a".encode("utf-8"))),
+                         "to core  port 1 fibre a")
+
+    def test_letters_outside_ascii_are_kept(self):
+        from pysnmp.proto.rfc1902 import OctetString
+        self.assertEqual(snmp.text(OctetString("Tromsø – Ålesund (æøå)".encode("utf-8"))),
+                         "Tromsø – Ålesund (æøå)")
+
 
 class NonAsciiWarning(unittest.TestCase):
     def test_warns_for_norwegian_characters(self):
