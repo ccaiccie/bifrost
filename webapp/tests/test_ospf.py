@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v1.4.4
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Enhetstester for OSPF ren logikk (G-168, fase 1).
 
@@ -10,9 +10,11 @@ Ligger under webapp/ så de følger med i webapp-imaget (COPY . . fra webapp/). 
 test-bifrost-containeren (WORKDIR /app = webapp-roten):
   docker compose -p testbifrost exec -T webapp python -m unittest discover -s tests -v
 """
+import asyncio
 import os
 import sys
 import unittest
+from unittest import mock
 
 # webapp-roten (der ospf.py ligger) på sys.path — robust uansett hvordan unittest
 # setter top-level-dir. __file__ = .../webapp/tests/test_ospf.py → ".." = webapp-roten.
@@ -95,6 +97,54 @@ class BuildFromSnmp(unittest.TestCase):
              "metric": None, "nbr_ip": None, "manual": None}]}]
         _, adj = ospf._build_from_snmp([(r2, "v2"), (r3, "v3")], self._hosts())
         self.assertEqual(adj[0]["proto"], "v2+v3")
+
+
+_HOSTS = [{"id": 1, "name": "slow", "address": "192.0.2.1"},
+          {"id": 2, "name": "fast", "address": "192.0.2.2"}]
+
+
+async def _never_finishes():
+    await asyncio.Event().wait()
+
+
+class CollectionTimeLimit(unittest.TestCase):
+    """A host whose collection does not finish within snmp.DISCOVER_TIMEOUT is handled like a host
+    whose collection failed; the other hosts are collected as before."""
+
+    def test_ospf_collection(self):
+        async def collector(h, timeout=3, retries=1):
+            if h["id"] == 1:
+                await _never_finishes()
+            return {"router_id": h["address"], "neighbors": []}
+
+        async def claim(hosts, cooldown_s):
+            return list(hosts), []
+
+        with mock.patch.object(ospf.snmp, "DISCOVER_TIMEOUT", 0.05), \
+                mock.patch.object(ospf, "_claim_hosts_with_defer", claim), \
+                mock.patch.object(ospf, "_collect_host_snmp", collector), \
+                self.assertLogs("bifrost.ospf", "WARNING") as logs:
+            sources, gave_up, failed, skipped = asyncio.run(ospf._discover_real(_HOSTS, "v2", 60))
+        self.assertEqual([h["id"] for h in failed], [1])
+        self.assertEqual(sources, [([None, {"router_id": "192.0.2.2", "neighbors": []}], "v2")])
+        self.assertTrue(any("192.0.2.1" in m and "DISCOVER_TIMEOUT" in m for m in logs.output))
+
+    def test_lsp_collection(self):
+        lsp = {"from_rid": "192.0.2.2", "to_rid": "192.0.2.9", "role": "working", "name": "L1",
+               "hops": ["192.0.2.2", "192.0.2.9"]}
+
+        async def collector(h, timeout=3, retries=1):
+            if h["id"] == 1:
+                await _never_finishes()
+            return [lsp]
+
+        with mock.patch.object(ospf.snmp, "DISCOVER_TIMEOUT", 0.05), \
+                mock.patch.object(ospf, "_collect_host_lsps", collector), \
+                self.assertLogs("bifrost.ospf", "WARNING") as logs:
+            lsps, ok_ids = ospf._collect_lsps(_HOSTS)
+        self.assertEqual(ok_ids, [2])
+        self.assertEqual(lsps, [lsp])
+        self.assertTrue(any("192.0.2.1" in m and "DISCOVER_TIMEOUT" in m for m in logs.output))
 
 
 if __name__ == "__main__":

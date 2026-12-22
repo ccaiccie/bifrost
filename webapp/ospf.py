@@ -38,6 +38,7 @@ import placement      # G-220/G-221: DEN ENE plasserings-motoren — gjelder ALL
 import acl            # 2.0.0 (G-285): sentralt ACL-register — all logisk-tilgang går her
 import settings
 import i18n
+import snmp
 from db import config, cursor, snmp_claim, LOCK_OSPF_DISCOVERY, LOCK_LSP_BUILD, LOCK_LOGICAL_MAP
 from snmp import auth_data, valid_ip, text as snmp_text
 
@@ -521,14 +522,19 @@ async def _collect_host_lsps(host, timeout=3, retries=1):
 def _collect_lsps(hosts):
     """Samle LSP-er fra alle hoster (best-effort, gated). Per-host-feil hoppes over. Dedup på
     (from,to,role,name). G-198: returnerer (lsps, ok_ids) — ok_ids = hoster som FAKTISK svarte (kastet
-    ikke). En host som ikke svarte skal beholde sine eksisterende LSP-er («hent feilet» ≠ «LSP-er borte»)."""
+    ikke). En host som ikke svarte skal beholde sine eksisterende LSP-er («hent feilet» ≠ «LSP-er borte»).
+    The collection of one host is limited to snmp.DISCOVER_TIMEOUT seconds; a host that reaches the
+    limit is handled like a host whose collection failed."""
     ok_ids = []
     async def _run():
         res = []
         for h in hosts:
             try:
-                res += await _collect_host_lsps(h)
+                res += await asyncio.wait_for(_collect_host_lsps(h), timeout=snmp.DISCOVER_TIMEOUT)
                 ok_ids.append(h["id"])
+            except asyncio.TimeoutError:
+                log.warning("[%s] SNMP collection for the LSP list stopped after %d s (DISCOVER_TIMEOUT)",
+                            h.get("address"), snmp.DISCOVER_TIMEOUT)
             except Exception as e:  # noqa: BLE001
                 log.warning("LSP-innsamling feilet mot %s: %s", h.get("address"), e)
         return res
@@ -715,13 +721,19 @@ async def _discover_real(hosts, proto_cfg, cooldown_s):
 async def _collect_all_snmp(hosts, collector):
     """Begrenset concurrency så vi ikke drukner nettet (spec §10). `collector` = v2- eller
     v3-host-collectoren. NB: cooldown-slot er ALT hevdet av _claim_hosts_with_defer (chokepoint) —
-    `hosts` her er kun de som slapp gjennom."""
+    `hosts` her er kun de som slapp gjennom.
+    The collection of one host is limited to snmp.DISCOVER_TIMEOUT seconds; a host that reaches the
+    limit gives None, like a host whose collection failed."""
     sem = asyncio.Semaphore(8)
 
     async def one(h):
         async with sem:
             try:
-                return await collector(h)
+                return await asyncio.wait_for(collector(h), timeout=snmp.DISCOVER_TIMEOUT)
+            except asyncio.TimeoutError:
+                log.warning("[%s] SNMP collection for the logical map stopped after %d s (DISCOVER_TIMEOUT)",
+                            h["address"], snmp.DISCOVER_TIMEOUT)
+                return None
             except Exception as e:  # noqa: BLE001 — én router-feil feller ikke kjøringen
                 log.warning("OSPF-discovery feilet mot %s: %s", h["address"], e)
                 return None

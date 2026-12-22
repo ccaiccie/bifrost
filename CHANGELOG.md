@@ -62,6 +62,11 @@
 - **An unknown stored SNMPv3 protocol is reported:** when a host has an authentication or privacy
   protocol that Bifrost does not know, SHA or AES was used without a word. A warning in the log now
   names the host and the value, once per host for each start of the poller and the web application.
+- **The collection for logical maps has a time limit per device:** a device that kept answering without
+  end could hold an OSPF or LSP collection for ever, and with it the lock that keeps other builds and
+  the job queue waiting. The collection of one device now stops after `DISCOVER_TIMEOUT` seconds
+  (100 by default), the limit discover and re-scan already have. The device is then treated as one
+  that did not answer, and a warning in the log names it.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 
