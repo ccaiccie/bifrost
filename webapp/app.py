@@ -368,7 +368,7 @@ def _start_admin_session():
     session.clear()
     session["admin"] = True
     now = int(time.time())
-    session["admin_since"] = now      # for absolutt maks levetid
+    session["admin_since"] = now      # start of the session; used only when the session row cannot be read
     session["admin_seen"] = now       # for inaktivitets-vinduet
     session["csrf"] = secrets.token_urlsafe(32)   # G-115: frisk CSRF-token pr. økt
     # 2.0.0 (spec §7): server-side sesjonsrad = autoriteten (umiddelbar revokering mulig).
@@ -601,7 +601,7 @@ def _gate():
             return _gate_redirect(url_for("force_change"))
     elif session.get("uid"):                          # G-117: view-bruker absolutt maks levetid
         if "login_at" not in session:
-            session["login_at"] = int(time.time())    # eldre økter: start TTL fra nå
+            session["login_at"] = int(time.time())    # a cookie without a start time gets one now
         if started is None:
             started = session["login_at"]
         if USER_MAX_DAYS and int(time.time()) - started > USER_MAX_DAYS * 86400:
@@ -1593,7 +1593,7 @@ def _start_user_session(u, ip, via="passord"):
     baseline (spec 2.0.0 §7.2 — passkey endrer IKKE TTL-ene, spec 2.1.0 §2.5)."""
     session.clear()
     session["uid"], session["uname"] = u["id"], u["username"]
-    session["login_at"] = int(time.time())             # G-117: start maks-levetid
+    session["login_at"] = int(time.time())             # G-117: start of the session; used only when the row cannot be read
     session["csrf"] = secrets.token_urlsafe(32)         # G-115: frisk CSRF-token
     grp = acl.get_group(u["group_id"]) if u.get("group_id") else None
     if grp and grp["baseline"] == "full":
