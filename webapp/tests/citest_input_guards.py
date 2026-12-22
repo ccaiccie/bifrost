@@ -62,6 +62,20 @@ def safe_next(target):
         return appmod._safe_next()
 
 
+def on_login_page(fn, peer="127.0.0.1", **environ):
+    """fn() evaluated while the login page is shown to a request that has passed the app's WSGI
+    middleware (the peer stash and ProxyFix), from the direct peer `peer` with the given WSGI environ
+    entries (headers as HTTP_*, set in the environ so that any text can be given)."""
+    seen = []
+    real = appmod.render_template
+    appmod.render_template = lambda *a, **kw: seen.append(fn()) or ""
+    try:
+        appmod.app.test_client().get("/login?next=/maps", environ_overrides=dict(environ, REMOTE_ADDR=peer))
+    finally:
+        appmod.render_template = real
+    return seen[0] if seen else "(the login page was not reached)"
+
+
 def run():
     db.await_boot_gate()
     cl = admin_client()
@@ -174,6 +188,58 @@ def run():
         check(f"next: {target!r} is refused", safe_next(target) is None, safe_next(target))
     for target in ("/maps", "/admin?tab=hosts"):
         check(f"next: {target!r} is allowed", safe_next(target) == target, safe_next(target))
+
+    # --- client address: only a valid IP address, from X-Forwarded-For only behind a trusted peer ---
+    for xff, want in (("203.0.113.7", "203.0.113.7"), ("203.0.113.7:4711", "203.0.113.7"),
+                      ("2001:DB8::7", "2001:db8::7"), ("[2001:db8::7]:4711", "2001:db8::7")):
+        got = on_login_page(appmod._client_ip, HTTP_X_FORWARDED_FOR=xff)
+        check(f"client address: X-Forwarded-For {xff!r} via a trusted peer gives {want}", got == want, got)
+    for xff in ("evil\ntext", "not-an-ip", "", "x" * 2000):
+        got = on_login_page(appmod._client_ip, HTTP_X_FORWARDED_FOR=xff)
+        check(f"client address: X-Forwarded-For {xff[:20]!r} is not used, the peer's address is",
+              got == "127.0.0.1", got[:40])
+    got = on_login_page(appmod._client_ip, peer="198.51.100.9", HTTP_X_FORWARDED_FOR="203.0.113.7")
+    check("client address: X-Forwarded-For from an untrusted peer is ignored", got == "198.51.100.9", got)
+
+    # --- login `next` behind a path prefix: only a plain path is put in front of the target ---
+    got = on_login_page(appmod._safe_next, HTTP_X_FORWARDED_PREFIX="/bifrost")
+    check("next: the prefix '/bifrost' is used", got == "/bifrost/maps", got)
+    got = on_login_page(appmod._safe_next, HTTP_X_FORWARDED_PREFIX="/a/../b")
+    check("next: the prefix '/a/../b' is a plain path (segments of letters and dots) and is used",
+          got == "/a/../b/maps", got)
+    for prefix in ("//evil.example", "/x\\y", "https://evil.example", "/a?b"):
+        got = on_login_page(appmod._safe_next, HTTP_X_FORWARDED_PREFIX=prefix)
+        check(f"next: the prefix {prefix!r} is not used", got == "/maps", got)
+
+    # --- a failed login with a forwarded text that is not an address counts under the real address ---
+    with db.config() as cx:
+        cx.execute("DELETE FROM rate_event WHERE bucket LIKE %s", ("login:user:%",))
+        cx.commit()
+    with db.cursor() as c:
+        c.execute("SELECT coalesce(max(id), 0) AS n FROM log_event")
+        last = c.fetchone()["n"]
+    lcl = appmod.app.test_client()
+    with lcl.session_transaction() as s:
+        s["csrf"] = "t"
+    try:
+        r = lcl.post("/login", data={"username": "citest-nobody", "password": "citest-wrong-pass"},
+                     headers={"X-CSRFToken": "t"}, environ_overrides={"HTTP_X_FORWARDED_FOR": "not-an-ip"})
+        with db.cursor() as c:
+            c.execute("SELECT bucket FROM rate_event WHERE bucket LIKE %s", ("login:user:%",))
+            buckets = [row["bucket"] for row in c.fetchall()]
+            c.execute("SELECT count(*) AS n FROM app_session WHERE strpos(ip, %s) > 0", ("not-an-ip",))
+            sessions_with_text = c.fetchone()["n"]
+            c.execute("SELECT count(*) AS n FROM log_event WHERE id > %s AND strpos(message, %s) > 0",
+                      (last, "not-an-ip"))
+            logs_with_text = c.fetchone()["n"]
+        check("login: a failed login with X-Forwarded-For 'not-an-ip' counts under the client's address",
+              r.status_code == 401 and buckets == ["login:user:127.0.0.1"], (r.status_code, buckets))
+        check("login: no session or log row holds the forwarded text", sessions_with_text == 0 and logs_with_text == 0,
+              (sessions_with_text, logs_with_text))
+    finally:
+        with db.config() as cx:
+            cx.execute("DELETE FROM rate_event WHERE bucket LIKE %s", ("login:user:%",))
+            cx.commit()
 
     # --- hostile text in names is escaped ---
     import maps

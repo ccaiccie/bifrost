@@ -76,6 +76,10 @@
   only in the browser's cookie, so a captured cookie and response could be sent again within five
   minutes and give a new session. The server now remembers a used challenge and refuses it the
   second time.
+- **The client address from a proxy is checked:** the address a proxy passes on is used only when it is
+  a valid IP address, with or without a port; otherwise the address that actually connected is used.
+  Other text can no longer end up in the log, in a session or in the login throttle. A path prefix
+  from a proxy is used in the redirect after login only when it is a plain path.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

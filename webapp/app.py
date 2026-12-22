@@ -4,6 +4,7 @@
 import os
 import hmac
 import ipaddress
+import re
 import secrets
 import time
 import math
@@ -186,17 +187,49 @@ def _peer_trusted(ip):
     return any(addr in net for net in _TRUSTED_PROXY_NETS)
 
 
+_ADDR_PORT_RE = re.compile(r"\[([0-9A-Fa-f:.]+)\](?::([0-9]{1,5}))?|([0-9.]+):([0-9]{1,5})")
+
+
+def _ip_text(value):
+    """The canonical text form of the IP address in `value`, or None when `value` is not one. Accepts a
+    bare IPv4 or IPv6 address, an IPv4 address with a port and a bracketed IPv6 address with or without
+    a port; the port (0-65535) is dropped. An IPv6 address with a zone (`%eth0`) is not accepted."""
+    if not isinstance(value, str) or not value:
+        return None
+    m = _ADDR_PORT_RE.fullmatch(value)
+    if m:
+        text, port = (m.group(1), m.group(2)) if m.group(1) is not None else (m.group(3), m.group(4))
+        if port is not None and int(port) > 65535:
+            return None
+    else:
+        text = value
+    try:
+        addr = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if m and (addr.version == 6) != (m.group(1) is not None):
+        return None                     # brackets hold IPv6 only, and IPv6 with a port needs brackets
+    if addr.version == 6 and addr.scope_id is not None:
+        return None
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        return "::ffff:%s" % addr.ipv4_mapped        # keeps the readable form of an IPv4-mapped address
+    return str(addr)
+
+
 def _client_ip():
     """G-300 K6: kilde-IP for rate-limit/audit som klienten ikke kan forfalske. Stol på XFF
     (ProxyFix → request.remote_addr) KUN når den DIREKTE peeren er en betrodd proxy; ellers
     (direkte-treff forbi nginx) bruk den faktiske peer-IP-en — så en forfalsket XFF ikke gir
-    angriperen en fri throttle-nøkkel."""
+    angriperen en fri throttle-nøkkel.
+    The result is always a valid IP address in canonical form (see _ip_text): a forwarded value that
+    is not one falls back to the direct peer, and "?" stands for no valid address at all."""
     if PROXY_COUNT <= 0:
-        return request.remote_addr or "?"
-    peer = request.environ.get("bifrost.peer")
+        return _ip_text(request.remote_addr) or "?"
+    env = request.environ
+    peer = _ip_text(env["bifrost.peer"] if "bifrost.peer" in env else request.remote_addr)
     if peer and _peer_trusted(peer):
-        return request.remote_addr or peer or "?"
-    return peer or request.remote_addr or "?"
+        return _ip_text(request.remote_addr) or peer
+    return peer or "?"
 
 # G-193/sentralt: kategori-/graf-inndelingen bor i catalog.py (ÉN sannhetskilde — brukes av
 # bruker-grants OG infoscreen, og er sentral for den fremtidige bruker-/gruppe-endringen).
@@ -625,6 +658,11 @@ def _gate():
         return _gate_redirect(url_for("login_user", next=p))
 
 
+# A path prefix that _safe_next puts in front of a redirect target: empty, or segments of the form
+# `/name` where name holds only the URL's unreserved characters (letters, digits, ".", "_", "~", "-").
+_PREFIX_RE = re.compile(r"(?:/[A-Za-z0-9._~-]+)*")
+
+
 def _safe_next():
     """`next` er app-relativ (uten prefiks, satt fra request.path). Legg på
     script_root (= X-Forwarded-Prefix via ProxyFix) så redirecten havner riktig
@@ -649,6 +687,8 @@ def _safe_next():
     if "\\" in nxt or "\\" in dec:
         return None
     root = request.script_root
+    if not _PREFIX_RE.fullmatch(root):
+        root = ""                       # a prefix that is not a plain path is not used
     if root and nxt.startswith(root + "/"):
         return nxt                      # allerede prefikset – unngå dobling
     return root + nxt
