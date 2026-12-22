@@ -67,6 +67,11 @@
   the job queue waiting. The collection of one device now stops after `DISCOVER_TIMEOUT` seconds
   (100 by default), the limit discover and re-scan already have. The device is then treated as one
   that did not answer, and a warning in the log names it.
+- **A session is who its row in the database says it is:** the login check read who the user was from
+  the signed cookie and only checked that the session existed, so someone who had the signing key and
+  any valid login could make a cookie that gave admin rights. The identity and the start time of a
+  session are now taken from its row in the database, and a cookie that claims anything else is
+  refused and logged. Logins that exist continue to work.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

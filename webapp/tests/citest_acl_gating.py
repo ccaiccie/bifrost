@@ -105,6 +105,40 @@ def admin_client():
     return cl
 
 
+def raw_client(row_kind, row_user_id, **cookie):
+    """A client over a real session row of `row_kind`/`row_user_id` whose cookie carries exactly
+    `cookie` besides the csrf token and the sid; returns the client and the raw sid."""
+    cl = appmod.app.test_client()
+    sid = srv.create(row_kind, row_user_id, 3600, ua="citest", ip="127.0.0.1")
+    with cl.session_transaction() as s:
+        s.update(cookie)
+        s["csrf"] = "t"
+        s["sid"] = sid
+    return cl, sid
+
+
+def cookie_empty(cl):
+    with cl.session_transaction() as s:
+        return len(s) == 0
+
+
+def refused(r, login_path):
+    """True when the response is the invalid-session response: 401 timeout for /api, otherwise a
+    redirect to `login_path` marked expired."""
+    if r.request.path.startswith("/api/"):
+        return r.status_code == 401 and (r.get_json(silent=True) or {}).get("error") == "timeout"
+    loc = r.headers.get("Location", "")
+    return r.status_code == 302 and loc.startswith(login_path) and "expired=1" in loc
+
+
+def age_row(sid, seconds):
+    """Moves the row's created_at `seconds` into the past; expires_at stays as it is."""
+    with db.config() as cx:
+        cx.execute("UPDATE app_session SET created_at = now() - make_interval(secs => %s) "
+                   "WHERE sid = %s", (seconds, srv._hash(sid)))
+        cx.commit()
+
+
 def run():
     db.await_boot_gate()
     P = _retry_deadlock(ensure_seed)
@@ -263,6 +297,46 @@ def run():
         check("group change: a new group ends the user's sessions", cg.get("/view").status_code != 200)
     finally:
         acl.set_user_group(u_opr["id"], g_opr)           # the user is left in the group it had
+
+    # === the session row decides who the cookie is, and when the session started ===
+    now = int(time.time())
+    cl, _ = raw_client("user", u_opr["id"], admin=True, admin_since=now, admin_seen=now)
+    r = cl.get("/admin")
+    check("row: a user row with an admin cookie is refused",
+          refused(r, "/admin/login") and cookie_empty(cl), f"status {r.status_code}")
+    cl, _ = raw_client("user", u_cust["id"], uid=u_opr["id"], uname=u_opr["username"], login_at=now)
+    r = cl.get("/view")
+    check("row: user A's row with user B's uid is refused",
+          refused(r, "/login") and cookie_empty(cl), f"status {r.status_code}")
+    cl, _ = raw_client("admin", None, admin=True, uid=u_adm["id"], admin_since=now, admin_seen=now)
+    r = cl.get("/admin")
+    check("row: an admin row with both admin and uid in the cookie is refused",
+          refused(r, "/admin/login") and cookie_empty(cl), f"status {r.status_code}")
+    cl, _ = raw_client("admin", None, uid=u_opr["id"], uname=u_opr["username"], login_at=now)
+    r = cl.get("/api/customers")
+    check("row: an admin row with only a uid in the cookie is refused",
+          refused(r, "/login") and cookie_empty(cl), f"status {r.status_code}")
+    for label, bad_sid in (("a number", 1), ("a list", ["x"]), ("an unencodable text", "\ud800")):
+        cl = appmod.app.test_client()
+        with cl.session_transaction() as s:
+            s.update(admin=True, admin_since=now, admin_seen=now, csrf="t", sid=bad_sid)
+        r = cl.get("/admin")
+        check(f"row: an admin cookie whose sid is {label} is refused",
+              refused(r, "/admin/login") and cookie_empty(cl), f"status {r.status_code}")
+    cl, _ = raw_client("admin", None, admin=True, admin_since=now, admin_seen=now)
+    check("row: a matching break-glass session is served", cl.get("/admin").status_code == 200)
+    cl, _ = raw_client("user", u_opr["id"], uid=u_opr["id"], uname=u_opr["username"], login_at=now)
+    check("row: a matching user session is served", cl.get("/history").status_code == 200)
+    cl, sid = raw_client("admin", None, admin=True, admin_since=now, admin_seen=now)
+    age_row(sid, appmod.ADMIN_MAX_SESSION + 3600)
+    r = cl.get("/admin")
+    check("row: the admin lifetime counts from the row, not the cookie",
+          refused(r, "/admin/login") and cookie_empty(cl), f"status {r.status_code}")
+    cl, sid = raw_client("user", u_opr["id"], uid=u_opr["id"], uname=u_opr["username"], login_at=now)
+    age_row(sid, appmod.USER_MAX_DAYS * 86400 + 3600)
+    r = cl.get("/history")
+    check("row: the user lifetime counts from the row, not the cookie",
+          refused(r, "/login") and cookie_empty(cl), f"status {r.status_code}")
 
     print("\n=== 2.0.0 gruppe/ACL-gating (spec §11) ===")
     failed = 0

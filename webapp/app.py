@@ -377,13 +377,30 @@ def _start_admin_session():
                                      ip=_client_ip())          # G-300 K6
 
 
-def _admin_timed_out():
+def _admin_timed_out(started=None):
     """True hvis admin-økten har gått ut på inaktivitet eller absolutt tid."""
+    # `started` is the start of the session in epoch seconds, taken from its session row; without
+    # a row the cookie's admin_since is used.
     now = int(time.time())
-    if ADMIN_MAX_SESSION and now - session.get("admin_since", now) > ADMIN_MAX_SESSION:
+    if started is None:
+        started = session.get("admin_since", now)
+    if ADMIN_MAX_SESSION and now - started > ADMIN_MAX_SESSION:
         return True
     if ADMIN_IDLE_TIMEOUT and now - session.get("admin_seen", now) > ADMIN_IDLE_TIMEOUT:
         return True
+    return False
+
+
+def _cookie_matches_row(row):
+    """True when the identity in the cookie is the identity of its session row: a break-glass
+    cookie (admin, no uid) needs an admin row without a user, a user cookie (uid, no admin) a user
+    row of that same user id. A cookie with both, or a uid that is not an integer, never matches."""
+    admin, uid = session.get("admin"), session.get("uid")
+    if admin and not uid:
+        return row["kind"] == "admin" and row["user_id"] is None
+    if uid and not admin:
+        return (row["kind"] == "user" and type(uid) is int
+                and type(row["user_id"]) is int and uid == row["user_id"])
     return False
 
 
@@ -538,14 +555,21 @@ def _gate():
     # 2.0.0 (spec §7): server-side sesjon er AUTORITETEN — mangler/utløpt/slettet rad =
     # utlogget umiddelbart (disable bruker, «logg av enheter», admin-inngrep). DB-feil her
     # skal ikke kaste ut folk (G-122-ånden) — da gjelder cookie-sjekkene under som før.
+    row = None
     if session.get("admin") or session.get("uid"):
         try:
-            _sess_ok = sessions.validate(session.get("sid"))
+            row = sessions.lookup(session.get("sid"))
+            _sess_ok = row is not None
         except psycopg2.Error:                        # DB nede: cookie-sjekkene under gjelder
             _sess_ok = True
         except Exception:                             # noqa: BLE001 — a real bug is logged, not silent
             log.exception("session validation failed (not a database error) — letting the request through")
             _sess_ok = True
+        if row is not None and not _cookie_matches_row(row):
+            log.warning("session cookie does not match its session row (cookie admin=%s uid=%s, "
+                        "row kind=%s user_id=%s); rejected", session.get("admin"), session.get("uid"),
+                        row["kind"], row["user_id"])
+            _sess_ok = False
         if not _sess_ok:
             was_admin = bool(session.get("admin"))
             session.clear()
@@ -553,9 +577,12 @@ def _gate():
                 return jsonify(error="timeout"), 401
             return _gate_redirect(url_for("login_admin" if was_admin else "login_user",
                                           next=p, expired=1))
+    # The absolute lifetime counts from the row's created_at; without a row (the lookup failed)
+    # from the start time in the cookie.
+    started = int(row["created_at"].timestamp()) if row is not None else None
     # Auto-utlogging for admin: gjelder uansett hvilken side admin er på.
     if session.get("admin"):
-        if _admin_timed_out():
+        if _admin_timed_out(started):
             session.clear()
             if p.startswith("/api/"):
                 return jsonify(error="timeout"), 401
@@ -575,7 +602,9 @@ def _gate():
     elif session.get("uid"):                          # G-117: view-bruker absolutt maks levetid
         if "login_at" not in session:
             session["login_at"] = int(time.time())    # eldre økter: start TTL fra nå
-        if USER_MAX_DAYS and int(time.time()) - session["login_at"] > USER_MAX_DAYS * 86400:
+        if started is None:
+            started = session["login_at"]
+        if USER_MAX_DAYS and int(time.time()) - started > USER_MAX_DAYS * 86400:
             session.clear()
             if p.startswith("/api/"):
                 return jsonify(error="timeout"), 401

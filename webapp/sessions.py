@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.3.8
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Server-side sesjoner (2.0.0, G-285 / spec §7).
@@ -20,10 +20,14 @@ brute-force. NB: ved oppgradering blir eksisterende økter (rå sid i DB) ugyldi
 alle må logge inn på nytt. Ikke-destruktivt (kun re-login).
 """
 import hashlib
+import logging
 import secrets
+from datetime import datetime
 
 import i18n
 from db import config
+
+log = logging.getLogger("bifrost.sessions")
 
 
 def _hash(sid):
@@ -44,20 +48,38 @@ def create(kind, user_id, ttl_seconds, ua=None, ip=None):
     return sid
 
 
-def validate(sid):
-    """True hvis sid finnes og ikke er utløpt. Skyver last_seen (throttlet)."""
-    if not sid:
-        return False
-    h = _hash(sid)
+def lookup(sid):
+    """The session row of a raw sid as a dict with `kind`, `user_id` and `created_at`, or None when
+    there is no such row or it has expired. Moves last_seen forward (at most once a minute).
+    A row that holds values a session row cannot have is logged and is no session. A sid that is
+    not a text this application can have issued is no session either."""
+    if not isinstance(sid, str) or not sid:
+        return None
+    try:
+        h = _hash(sid)
+    except UnicodeError:
+        return None
     with config() as cx:
-        row = cx.execute("SELECT sid FROM app_session WHERE sid = %s AND expires_at > now()",
-                         (h,)).fetchone()
+        row = cx.execute("SELECT kind, user_id, created_at FROM app_session "
+                         "WHERE sid = %s AND expires_at > now()", (h,)).fetchone()
         if not row:
-            return False
+            return None
         cx.execute("UPDATE app_session SET last_seen = now() "
                    "WHERE sid = %s AND last_seen < now() - interval '60 seconds'", (h,))
         cx.commit()
-    return True
+    out = {"kind": row["kind"], "user_id": row["user_id"], "created_at": row["created_at"]}
+    if (out["kind"] not in ("admin", "user")
+            or (out["user_id"] is not None and type(out["user_id"]) is not int)
+            or not isinstance(out["created_at"], datetime) or out["created_at"].tzinfo is None):
+        log.warning("session row with unexpected values (kind=%r, user_id=%r, created_at=%r); "
+                    "treated as no session", out["kind"], out["user_id"], out["created_at"])
+        return None
+    return out
+
+
+def validate(sid):
+    """True hvis sid finnes og ikke er utløpt. Skyver last_seen (throttlet)."""
+    return lookup(sid) is not None
 
 
 def destroy(sid):
