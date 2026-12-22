@@ -397,6 +397,7 @@ names stay the same.
 | [`docs/quick-start.md`](docs/quick-start.md) | The idea in a few lines: categories, which interfaces to choose, and the first steps. |
 | [`docs/bifrost-gui-oppskrift.md`](docs/bifrost-gui-oppskrift.md) | A recipe for the calm dashboard style used in Bifrost: the principles, design tokens, cards, segmented controls and uPlot charts. Written to be reused in other projects. |
 | [`docs/theme.example.css`](docs/theme.example.css) | A complete colour theme to copy, change and upload (see Branding above). |
+| [`docs/Reviews.md`](docs/Reviews.md) | The reviews Bifrost has had: date, model, program and version. |
 | [`docs/nginx.conf.example`](docs/nginx.conf.example) | nginx terminating HTTPS in front of Bifrost, at the root or under a path prefix. |
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | How the code is laid out, and the rules a change has to follow. |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each version. |
@@ -413,7 +414,8 @@ destructive.
 
 The code is written by Claude AI (Opus and Fable).
 
-Reviewed independently by Qwen, DeepSeek, Gemini, Antigravity, MiMo, Fable and Opus.
+Reviewed independently by Qwen, DeepSeek, Gemini, Antigravity, MiMo, Mistral and Claude. Each review is
+listed with its date and version in [docs/Reviews.md](docs/Reviews.md).
 
 ## License
 

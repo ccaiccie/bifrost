@@ -194,7 +194,9 @@ destructive.
 
 The code is written by Claude AI (Opus and Fable).
 
-Reviewed independently by Qwen, DeepSeek, Gemini, Antigravity, MiMo, Fable and Opus.
+Reviewed independently by Qwen, DeepSeek, Gemini, Antigravity, MiMo, Mistral and Claude. Each review is
+listed with its date and version in
+[Reviews](https://github.com/rjorgensen123/bifrost/blob/main/docs/Reviews.md).
 
 ## Licence
 

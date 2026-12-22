@@ -2,9 +2,9 @@
 
 ## Before you report
 
-Bifrost has been reviewed independently several times — by Qwen, DeepSeek, Fable, Opus, Gemini and
-MiMo among others — with a person checking every finding against the code before anything was changed
-or set aside, and with the reasoning written down.
+Bifrost has been reviewed independently several times, with a person checking every finding against
+the code before anything was changed or set aside, and with the reasoning written down. The reviews
+are listed in [docs/Reviews.md](docs/Reviews.md).
 
 Those reviews found real things, and they were fixed. That is not a claim that nothing is left. Real
 findings are genuinely welcome, and Bifrost is better for the ones that have arrived.

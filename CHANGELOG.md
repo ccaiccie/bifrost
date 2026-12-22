@@ -80,6 +80,8 @@
   a valid IP address, with or without a port; otherwise the address that actually connected is used.
   Other text can no longer end up in the log, in a session or in the login throttle. A path prefix
   from a proxy is used in the redirect after login only when it is a plain path.
+- **The reviews of Bifrost are listed in one place:** `docs/Reviews.md` holds each review with its date,
+  model, program and version. README, the documentation overview and SECURITY.md point to it.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 
