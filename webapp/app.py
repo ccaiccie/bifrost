@@ -675,10 +675,11 @@ def _current_grants():
 
 
 # --- enkel innloggings-throttle ---------------------------------------------
-# G-300 K5/K8: rate-limit-teller ligger nå i DB (rate_event) — DELT på tvers av gunicorn-workere
-# (in-memory var per-worker → effektiv grense × antall workere) og ryddes periodisk av worker-en
-# (ikke lenger «kun ved >1000»). Nøkkel = "handling:kilde-ip" (kilde-ip via _client_ip, K6).
-# Sjekkes FØR Argon2 kjøres → demmer både brute-force og minne-DoS.
+# G-300 K5/K8: the rate-limit counter is in the database (rate_event), shared by all gunicorn
+# workers (a counter in memory would give the limit once per worker), and the worker clears old
+# rows periodically. For the login throttle the key is "action:client address" (the address from
+# _client_ip, K6). It is checked before Argon2 runs, which holds back both brute force and memory
+# exhaustion.
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW = 300
 

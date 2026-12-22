@@ -659,8 +659,10 @@ def ensure_pg_config():
         # Vern mot å hamre en ekstern tjeneste (gjentatte admin-klikk / mange enheter tett).
         cur.execute("CREATE TABLE IF NOT EXISTS external_claim ("
                     "claim_key TEXT PRIMARY KEY, last_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-        # G-300 K5: DELT rate-limit-teller (login/passord/passkey/netbox) — global på tvers av
-        # gunicorn-workere (in-memory var per-worker → N× tillatte forsøk). Nøkkel = "handling:ip".
+        # G-300 K5: the rate-limit counter, shared by all gunicorn workers (a counter in memory would
+        # allow N times the attempts). The key is "action:what it counts": the client address for
+        # login, password, passkey and NetBox attempts, the device address for discover, and the
+        # hash of a passkey challenge that has been used.
         cur.execute("CREATE TABLE IF NOT EXISTS rate_event ("
                     "bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, "
                     "window_start TIMESTAMPTZ NOT NULL DEFAULT now())")
