@@ -2,6 +2,14 @@
 
 ## 2.6.4 — Sessions end on a group change, and re-scan is a POST
 
+### Note — upgrading from 2.5.4 and from 2.6.3
+
+The ordinary upgrade, `docker compose up -d --build`, takes a running installation to this version in
+one step, from 2.5.4 as well as from 2.6.3; there is nothing else to run. Both upgrades have been
+verified on a running installation with data. From 2.5.4 the database is moved to PostgreSQL 18 at the
+same start, as described under 2.6.3, and every reading was in place afterwards. In both cases the
+users who were logged in stayed logged in.
+
 - **Moving a user to another group ends the user's sessions:** the user is logged out on all devices and
   logs in again with the rights and the session lifetime of the new group, as when a user is disabled or
   gets a new password. Saving the same group again changes nothing.
