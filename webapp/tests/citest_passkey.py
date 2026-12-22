@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.1.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """2.1.0 (Gitea #14): FULL passkey-seremoni ende-til-ende med SOFT-AUTENTIKATOR.
 
@@ -155,6 +155,63 @@ def run():
         row = c.fetchone()
     check("login: sign_count oppdatert + sist-brukt stemplet",
           row and row["sign_count"] == 1 and row["last_used_at"] is not None)
+
+    # === Single-use challenge: the old cookie with the same response is refused ===
+    # A second key whose sign counter stays 0, so only the single-use check can refuse a replay.
+    cookie = appmod.app.config["SESSION_COOKIE_NAME"]
+    uh = b64u(str(u["id"]).encode())
+    soft0 = SoftAuthenticator("localhost")
+    opts0 = cl.post("/account/passkeys/options", headers=H).get_json()
+    reg_cookie = cl.get_cookie(cookie).value                  # still holds the challenge
+    reg_body = soft0.register(opts0["challenge"], origin)
+    r = cl.post("/account/passkeys/verify?name=soft-zero", data=reg_body, headers=H)
+    check("single use: counter-0 key registered", r.status_code == 200, r.get_data(as_text=True))
+
+    pk = appmod.app.test_client()
+    with pk.session_transaction() as s:
+        s["csrf"] = "t"
+    lo0 = pk.post("/api/passkey/login-options", headers=H).get_json()
+    login_cookie = pk.get_cookie(cookie).value                # still holds the challenge
+    login_body = soft0.sign_in(lo0["challenge"], origin, uh, count=0)
+    r = pk.post("/api/passkey/login-verify", data=login_body, headers=H)
+    check("single use: login with the counter-0 key OK",
+          r.status_code == 200 and (r.get_json() or {}).get("ok"), r.get_data(as_text=True))
+    with db.cursor() as c:
+        c.execute("SELECT count(*) AS n FROM app_session WHERE user_id=%s", (u["id"],))
+        n_before = c.fetchone()["n"]
+    replay = appmod.app.test_client()
+    replay.set_cookie(cookie, login_cookie)
+    r = replay.post("/api/passkey/login-verify", data=login_body, headers=H)
+    with db.cursor() as c:
+        c.execute("SELECT count(*) AS n FROM app_session WHERE user_id=%s", (u["id"],))
+        n_after = c.fetchone()["n"]
+    check("single use: login replay with the old cookie is refused (401), no new session",
+          r.status_code == 401 and n_after == n_before,
+          f"status={r.status_code}, sessions {n_before}->{n_after}")
+    check("single use: the genuine session still works", pk.get("/view").status_code == 200)
+
+    with replay.session_transaction() as s:
+        s["csrf"] = "t"
+    lo0 = replay.post("/api/passkey/login-options", headers=H).get_json()
+    r = replay.post("/api/passkey/login-verify",
+                    data=soft0.sign_in(lo0["challenge"], origin, uh, count=0), headers=H)
+    check("single use: a fresh challenge after a refused one logs in",
+          r.status_code == 200 and (r.get_json() or {}).get("ok"), r.get_data(as_text=True))
+
+    # The key is removed first, so a refusal cannot come from "already registered".
+    with db.config() as cx:
+        cx.execute("DELETE FROM webauthn_credential WHERE credential_id = %s",
+                   (b64u(soft0.cred_id),))
+        cx.commit()
+    replay_reg = appmod.app.test_client()
+    replay_reg.set_cookie(cookie, reg_cookie)
+    r = replay_reg.post("/account/passkeys/verify?name=soft-zero", data=reg_body, headers=H)
+    with db.cursor() as c:
+        c.execute("SELECT count(*) AS n FROM webauthn_credential WHERE credential_id=%s",
+                  (b64u(soft0.cred_id),))
+        n_reg = c.fetchone()["n"]
+    check("single use: registration replay with the old cookie is refused (400)",
+          r.status_code == 400 and n_reg == 0, f"status={r.status_code}, rows={n_reg}")
 
     # === KLONE-vern: gjenbrukt (ikke-økende) sign count avvises ===
     anon2 = appmod.app.test_client()

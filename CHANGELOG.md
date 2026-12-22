@@ -72,6 +72,10 @@
   any valid login could make a cookie that gave admin rights. The identity and the start time of a
   session are now taken from its row in the database, and a cookie that claims anything else is
   refused and logged. Logins that exist continue to work.
+- **A passkey challenge can be used once:** the challenge of a passkey login or registration was kept
+  only in the browser's cookie, so a captured cookie and response could be sent again within five
+  minutes and give a new session. The server now remembers a used challenge and refuses it the
+  second time.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

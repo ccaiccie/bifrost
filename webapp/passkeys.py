@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Passkeys (WebAuthn): a sign-in method for local users.
@@ -11,6 +11,7 @@ days is marked as old. Everything runs locally with the py-webauthn library, wit
 service. The signature counter must increase where the authenticator has one; synced passkeys often
 report 0, and then the check is neutral.
 """
+import hashlib
 import json
 import logging
 import time
@@ -27,7 +28,7 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria,
                                       ResidentKeyRequirement,
                                       UserVerificationRequirement)
 
-from db import config
+from db import config, rate_bump
 
 log = logging.getLogger("bifrost.passkeys")
 
@@ -49,6 +50,7 @@ def _origin():
 # Egen plass per formål (reg/auth), så innlogging og registrering ikke overskriver hverandre.
 # Utløper etter CHALLENGE_TTL_S: en gammel challenge (f.eks. fra en replayet cookie) avvises.
 CHALLENGE_TTL_S = 300
+CHALLENGE_CLAIM_S = 86400      # how long a used challenge is remembered; rate_purge removes it after that
 
 
 def _stash_challenge(purpose, challenge):
@@ -61,7 +63,15 @@ def _pop_challenge(purpose):
         return None
     if time.time() - (d.get("t") or 0) > CHALLENGE_TTL_S:
         return None
-    return base64url_to_bytes(d["c"])
+    challenge = base64url_to_bytes(d["c"])
+    # Single use: the first claim of a challenge counts 1, and a higher count means it has been used
+    # before (a replayed cookie). The bucket holds the SHA-256 of the challenge, never the challenge.
+    # The claim is kept far longer than the challenge lives, so a clock that moves cannot open it
+    # again. A database error here propagates, so the caller refuses the request.
+    hits = rate_bump("passkey_challenge:" + hashlib.sha256(challenge).hexdigest(), CHALLENGE_CLAIM_S)
+    if hits != 1:
+        return None
+    return challenge
 
 
 # --- registrering -------------------------------------------------------------
