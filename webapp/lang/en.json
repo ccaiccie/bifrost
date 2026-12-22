@@ -1059,7 +1059,7 @@
   "msg.snmp.invalid_version": "Invalid SNMP version (must be 1, 2c or 3).",
   "msg.snmp.invalid_auth_proto": "Invalid SNMP auth protocol ({proto}).",
   "msg.snmp.invalid_priv_proto": "Invalid SNMP privacy protocol ({proto}).",
-  "msg.snmp.secret_control_chars": "The SNMP community/password must not contain control characters.",
+  "msg.snmp.secret_control_chars": "The SNMP community, user name and passwords must not contain control characters.",
   "msg.snmp.walk_failed": "{label} walk ({oid}) failed after {n} index(es): {detail}",
   "msg.snmp.unknown_error": "unknown SNMP error",
   "msg.snmp.sysname_failed": "sysName get failed: {detail}",

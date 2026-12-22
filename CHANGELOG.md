@@ -57,6 +57,11 @@
   as the one that reverses the writing direction, and then look different from what it was. They are
   now removed when the text is read, and a tab or a line break becomes a space. A stored name is
   cleaned at the next re-scan.
+- **The SNMPv3 user name is checked like the other credentials:** a user name with control characters is
+  refused in the discover and host forms, as a community and the passwords already were.
+- **An unknown stored SNMPv3 protocol is reported:** when a host has an authentication or privacy
+  protocol that Bifrost does not know, SHA or AES was used without a word. A warning in the log now
+  names the host and the value, once per host for each start of the poller and the web application.
 
 ## 2.6.3 — PostgreSQL 18 (2026-12-18)
 

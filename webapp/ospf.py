@@ -1,4 +1,4 @@
-# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.5.0
+# Bifrost. © Roger Jorgensen (rogerj@gmail.com). Last modified: v2.6.4
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Logical maps (OSPF): a layer-3 topology that builds itself.
@@ -247,7 +247,8 @@ async def _collect_host_snmp(host, timeout=3, retries=1):
         community = host.get("snmp_community") or settings.get("snmp_community") or "public"
         auth = auth_data(host["snmp_version"], community, host.get("snmp_user"),
                          host.get("snmp_auth_proto"), host.get("snmp_auth_pass"),
-                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"))
+                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"),
+                         address=host["address"])
         target = await UdpTransportTarget.create((host["address"], 161),
                                                  timeout=timeout, retries=retries)
         err_ind, err_stat, _, vbs = await get_cmd(
@@ -350,7 +351,8 @@ async def _collect_host_snmp_v3(host, timeout=3, retries=1):
         community = host.get("snmp_community") or settings.get("snmp_community") or "public"
         auth = auth_data(host["snmp_version"], community, host.get("snmp_user"),
                          host.get("snmp_auth_proto"), host.get("snmp_auth_pass"),
-                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"))
+                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"),
+                         address=host["address"])
         target = await UdpTransportTarget.create((host["address"], 161),
                                                  timeout=timeout, retries=retries)
         err_ind, err_stat, _, vbs = await get_cmd(
@@ -476,7 +478,8 @@ async def _collect_host_lsps(host, timeout=3, retries=1):
         community = host.get("snmp_community") or settings.get("snmp_community") or "public"
         auth = auth_data(host["snmp_version"], community, host.get("snmp_user"),
                          host.get("snmp_auth_proto"), host.get("snmp_auth_pass"),
-                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"))
+                         host.get("snmp_priv_proto"), host.get("snmp_priv_pass"),
+                         address=host["address"])
         target = await UdpTransportTarget.create((host["address"], 161), timeout=timeout, retries=retries)
         # G-191: begrens walken — en travel MPLS-router kan ha tusenvis av tunnel-instanser, og en
         # ubegrenset walk kan overlaste den (Juniper IZ21781). Stopp etter mpls_lsp_max_rows rader.

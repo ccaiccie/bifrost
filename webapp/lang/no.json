@@ -1059,7 +1059,7 @@
   "msg.snmp.invalid_version": "Ugyldig SNMP-versjon (må være 1, 2c eller 3).",
   "msg.snmp.invalid_auth_proto": "Ugyldig SNMP auth-protokoll ({proto}).",
   "msg.snmp.invalid_priv_proto": "Ugyldig SNMP priv-protokoll ({proto}).",
-  "msg.snmp.secret_control_chars": "SNMP-community/passord kan ikke inneholde kontrolltegn.",
+  "msg.snmp.secret_control_chars": "SNMP-community, brukernavn og passord kan ikke inneholde kontrolltegn.",
   "msg.snmp.walk_failed": "{label}-walk ({oid}) feilet etter {n} indeks(er): {detail}",
   "msg.snmp.unknown_error": "ukjent SNMP-feil",
   "msg.snmp.sysname_failed": "sysName-get feilet: {detail}",

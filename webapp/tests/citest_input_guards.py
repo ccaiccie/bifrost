@@ -6,8 +6,9 @@ We test that what should work works, and that what is wrong is stopped:
   - a POST without a CSRF token, or with a wrong one, is refused (403) and changes nothing,
   - re-scanning a host is a POST with the token: a GET is refused (405), and inside the cooldown the
     device is not queried,
-  - discover asks a device once inside the cooldown, whatever the spelling of its address, and an
-    address registered in another spelling is refused as already registered,
+  - discover asks a device once inside the cooldown, whatever the spelling of its address, an
+    address registered in another spelling is refused as already registered, and an SNMPv3 user name
+    with a control character is refused without querying the device,
   - the login `next` target only allows paths inside the app (no open redirect),
   - hostile text in a host or map name is shown escaped, never as markup,
   - a graph period given as dates (d_from/d_to) is answered with data when it can be used, and
@@ -158,6 +159,11 @@ def run():
         check("discover: a host stored in another spelling of the address is refused as registered",
               i18n.t("msg.app.address_registered", address="2001:db8::96", name="citest-discover-v6") in body
               and len(calls) == 1, calls)
+        body = cl.post("/admin/discover", data={"address": "2001:db8::95", "snmp_version": "3",
+                                                "snmp_user": "mon\x01itor", "snmp_auth_pass": "authpass123"},
+                       headers={"X-CSRFToken": "t"}).get_data(as_text=True)
+        check("discover: an SNMPv3 user name with a control character is refused and does not query the device",
+              i18n.t("msg.snmp.secret_control_chars") in body and len(calls) == 1, calls)
     finally:
         snmp_mod.discover = real_discover
         forget_discover()

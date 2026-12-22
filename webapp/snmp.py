@@ -10,6 +10,7 @@ operator always gets the final say in the UI.
 """
 import asyncio
 import ipaddress
+import logging
 import os
 import re
 import unicodedata
@@ -22,6 +23,8 @@ from pysnmp.hlapi.v3arch.asyncio import (
 )
 
 import i18n
+
+log = logging.getLogger("bifrost.snmp")
 
 DEMO = os.environ.get("DEMO_MODE", "0") == "1"
 # G-312: hard totaltbudsjett (sekund) rundt en hel discovery (sysName + 5 kolonne-walks). Selv med
@@ -96,7 +99,8 @@ def valid_secret(s):
     return not any(ord(c) < 32 for c in (s or ""))
 
 
-def valid_creds(version, auth_proto=None, priv_proto=None, community=None, auth_pass=None, priv_pass=None):
+def valid_creds(version, auth_proto=None, priv_proto=None, community=None, auth_pass=None, priv_pass=None,
+                user=None):
     """G-339: valider SNMP-versjon + proto mot allow-list (pysnmp faller ellers stille til default →
     feil creds lagres, stille poll-feil), og avvis kontrolltegn i secrets. Returnerer (ok, feilmelding)."""
     if version not in ("1", "2c", "3"):
@@ -105,7 +109,7 @@ def valid_creds(version, auth_proto=None, priv_proto=None, community=None, auth_
         return False, i18n.t("msg.snmp.invalid_auth_proto", proto=auth_proto)
     if priv_proto and priv_proto not in PRIV:
         return False, i18n.t("msg.snmp.invalid_priv_proto", proto=priv_proto)
-    for s in (community, auth_pass, priv_pass):
+    for s in (community, user, auth_pass, priv_pass):
         if not valid_secret(s):
             return False, i18n.t("msg.snmp.secret_control_chars")
     return True, None
@@ -148,14 +152,28 @@ KNOWN = {
 ASN_RE = re.compile(r"\bas[:\s]?(\d{2,6})\b", re.IGNORECASE)
 
 
-def auth_data(version, community, user, auth_proto, auth_pass, priv_proto, priv_pass):
+# Unknown stored SNMPv3 protocols already logged, as (address, kind, value): each is logged once per process.
+_unknown_protocols_logged = set()
+
+
+def _warn_unknown_protocol(table, value, kind, default, address):
+    """Logs a warning when a stored SNMPv3 protocol is non-empty and not in the table, once per address,
+    kind and value. An empty value is the default and gives no warning."""
+    if value and value not in table and (address, kind, value) not in _unknown_protocols_logged:
+        _unknown_protocols_logged.add((address, kind, value))
+        log.warning("[%s] unknown SNMPv3 %s protocol %r; using %s", address, kind, value, default)
+
+
+def auth_data(version, community, user, auth_proto, auth_pass, priv_proto, priv_pass, address=None):
     if version == "3":
         kw = {}
         if auth_pass:
             kw["authKey"] = auth_pass
+            _warn_unknown_protocol(AUTH, auth_proto, "authentication", "SHA", address)
             kw["authProtocol"] = AUTH.get(auth_proto or "SHA", usmHMACSHAAuthProtocol)
         if priv_pass:
             kw["privKey"] = priv_pass
+            _warn_unknown_protocol(PRIV, priv_proto, "privacy", "AES", address)
             kw["privProtocol"] = PRIV.get(priv_proto or "AES", usmAesCfb128Protocol)
         return UsmUserData(user, **kw)
     # v1 -> mpModel=0, v2c -> mpModel=1
@@ -228,7 +246,8 @@ async def _discover(address, version, community, user, auth_proto, auth_pass,
                     priv_proto, priv_pass, timeout, retries):
     engine = SnmpEngine()
     try:
-        auth = auth_data(version, community, user, auth_proto, auth_pass, priv_proto, priv_pass)
+        auth = auth_data(version, community, user, auth_proto, auth_pass, priv_proto, priv_pass,
+                         address=address)
         target = await UdpTransportTarget.create((address, 161), timeout=timeout, retries=retries)
 
         err_ind, err_stat, _, vbs = await get_cmd(

@@ -2496,7 +2496,7 @@ def discover():
     # G-339: valider SNMP-versjon/proto mot allow-list + avvis kontrolltegn i secrets.
     _okc, _cerr = snmp.valid_creds(f.get("snmp_version", "2c"), f.get("snmp_auth_proto") or None,
         f.get("snmp_priv_proto") or None, f.get("snmp_community") or None,
-        f.get("snmp_auth_pass") or None, f.get("snmp_priv_pass") or None)
+        f.get("snmp_auth_pass") or None, f.get("snmp_priv_pass") or None, user=f.get("snmp_user") or None)
     if not _okc:
         return render_template("_discover.html", roles=ROLES, error=_cerr)
     # G-061: ikke la deg skanne en host som alt er registrert (bruk «Re-skann» i stedet).
@@ -2602,7 +2602,8 @@ def discover_save():
     _sc = _entry.get("creds") or {}
     # G-339: valider SNMP-versjon/proto mot allow-list + avvis kontrolltegn i secrets.
     _okc, _cerr = snmp.valid_creds(f.get("snmp_version", "2c"), _sc.get("auth_proto"),
-        _sc.get("priv_proto"), _sc.get("community"), _sc.get("auth_pass"), _sc.get("priv_pass"))
+        _sc.get("priv_proto"), _sc.get("community"), _sc.get("auth_pass"), _sc.get("priv_pass"),
+        user=_sc.get("user"))
     if not _okc:
         return _hosts_partial(error=_cerr)
     # R-034/R-037: valider ALLE tallfelt FØR noe skrives — en ugyldig verdi midt i
@@ -2750,7 +2751,7 @@ def update_host(host_id):
     # G-339: valider SNMP-versjon/proto mot allow-list + avvis kontrolltegn i secrets.
     _okc, _cerr = snmp.valid_creds(f.get("snmp_version", "2c"), f.get("snmp_auth_proto") or None,
         f.get("snmp_priv_proto") or None, f.get("snmp_community") or None,
-        f.get("snmp_auth_pass") or None, f.get("snmp_priv_pass") or None)
+        f.get("snmp_auth_pass") or None, f.get("snmp_priv_pass") or None, user=f.get("snmp_user") or None)
     if not _okc:
         return _hosts_partial(error=_cerr)
     try:

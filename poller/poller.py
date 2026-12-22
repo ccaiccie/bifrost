@@ -281,15 +281,29 @@ AUTH = {"SHA": usmHMACSHAAuthProtocol, "SHA256": usmHMAC192SHA256AuthProtocol,
 PRIV = {"AES": usmAesCfb128Protocol, "AES256": usmAesCfb256Protocol, "DES": usmDESPrivProtocol}
 
 
+# Unknown stored SNMPv3 protocols already logged, as (address, kind, value): each is logged once per process.
+_unknown_protocols_logged = set()
+
+
+def _warn_unknown_protocol(table, value, kind, default, address):
+    """Logs a warning when a stored SNMPv3 protocol is non-empty and not in the table, once per address,
+    kind and value. An empty value is the default and gives no warning."""
+    if value and value not in table and (address, kind, value) not in _unknown_protocols_logged:
+        _unknown_protocols_logged.add((address, kind, value))
+        log.warning("[%s] unknown SNMPv3 %s protocol %r; using %s", address, kind, value, default)
+
+
 def auth_data(host):
     v = host["snmp_version"]
     if v == "3":
         kw = {}
         if host["snmp_auth_pass"]:
             kw["authKey"] = host["snmp_auth_pass"]
+            _warn_unknown_protocol(AUTH, host["snmp_auth_proto"], "authentication", "SHA", host["address"])
             kw["authProtocol"] = AUTH.get(host["snmp_auth_proto"] or "SHA", usmHMACSHAAuthProtocol)
         if host["snmp_priv_pass"]:
             kw["privKey"] = host["snmp_priv_pass"]
+            _warn_unknown_protocol(PRIV, host["snmp_priv_proto"], "privacy", "AES", host["address"])
             kw["privProtocol"] = PRIV.get(host["snmp_priv_proto"] or "AES", usmAesCfb128Protocol)
         return UsmUserData(host["snmp_user"], **kw)
     # v1 -> mpModel=0, v2c -> mpModel=1

@@ -135,5 +135,39 @@ class IfDescrFallback(unittest.TestCase):
         self.assertEqual([i["if_name"] for i in res["interfaces"]], ["Ethernet0", "Uplink øst"])
 
 
+class ValidCreds(unittest.TestCase):
+    """The SNMPv3 user name is checked for control characters like community and the passwords."""
+
+    def test_user_name_with_control_character_is_refused(self):
+        ok, err = snmp.valid_creds("3", user="mon\x01itor")
+        self.assertFalse(ok)
+        self.assertTrue(err)
+
+    def test_ordinary_and_absent_user_name_are_accepted(self):
+        self.assertEqual(snmp.valid_creds("3", user="monitor"), (True, None))
+        self.assertEqual(snmp.valid_creds("3", user=None), (True, None))
+        self.assertEqual(snmp.valid_creds("3", user=""), (True, None))
+
+
+class UnknownProtocol(unittest.TestCase):
+    """A stored SNMPv3 protocol outside the table logs a warning once per host and still gives SHA."""
+
+    def test_unknown_auth_protocol_warns_once(self):
+        with self.assertLogs("bifrost.snmp", "WARNING") as cm:
+            for _ in range(2):
+                auth = snmp.auth_data("3", None, "monitor", "SHA1", "authpass123", None, None,
+                                      address="192.0.2.20")
+        self.assertEqual(len(cm.records), 1)
+        self.assertIn("[192.0.2.20] unknown SNMPv3 authentication protocol 'SHA1'; using SHA",
+                      cm.output[0])
+        self.assertEqual(auth.authentication_protocol, snmp.usmHMACSHAAuthProtocol)
+
+    def test_empty_protocol_logs_nothing(self):
+        with self.assertNoLogs("bifrost.snmp", "WARNING"):
+            auth = snmp.auth_data("3", None, "monitor", "", "authpass123", "", "privpass123",
+                                  address="192.0.2.21")
+        self.assertEqual(auth.authentication_protocol, snmp.usmHMACSHAAuthProtocol)
+
+
 if __name__ == "__main__":
     unittest.main()
