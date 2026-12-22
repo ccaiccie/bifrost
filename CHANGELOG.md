@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.4 — Sessions end on a group change, and re-scan is a POST
+## 2.6.4 — Sessions and logins tightened, and fixes from the reviews (2026-12-22)
 
 ### Note — upgrading from 2.5.4 and from 2.6.3
 
